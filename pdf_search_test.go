@@ -4,14 +4,22 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/base64"
+	"fmt"
 	"image"
+	"image/draw"
+	"image/jpeg"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/jariassuarez/booksing/v12/internal/pdfcover"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/gofont/goregular"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/math/fixed"
 )
 
 func readPDFIndex(t testing.TB, output string, item catalogItem) []string {
@@ -113,17 +121,81 @@ func TestOptionalPDFOCR(t *testing.T) {
 	}
 }
 
-func TestOCRRequiresLocalTool(t *testing.T) {
+func TestOCROptIn(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	t.Setenv("ProgramFiles", t.TempDir())
-	dir := t.TempDir()
-	err := generate(options{input: t.TempDir(), output: dir, ocr: true}, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "Tesseract") {
-		t.Fatal("missing OCR setup error", err)
+	input, output := t.TempDir(), t.TempDir()
+	args := []string{"-input", input, "-output", output}
+	if err := run(append(args, "-ocr", "-pdf-text=false"), io.Discard); err == nil {
+		t.Fatal("OCR must require PDF text indexing")
 	}
-	entries, err := os.ReadDir(dir)
+	if _, err := fs.Stat(ocrAssets, ocrBundle); err != nil {
+		if err := run(append(args, "-ocr"), io.Discard); err == nil || !strings.Contains(err.Error(), "RapidOCR") {
+			t.Fatal("expected an actionable OCR setup error", err)
+		}
+	}
+	entries, err := os.ReadDir(output)
 	check(t, err)
-	if len(entries) != 0 {
-		t.Fatal("created output with missing OCR tool")
+	if len(entries) > 0 {
+		t.Fatal("created output with invalid OCR settings")
 	}
+	check(t, run(args, io.Discard))
+	if readCatalog(t, output).PDFMode != "text" {
+		t.Fatal("default generation enabled OCR")
+	}
+}
+
+// Draw a real scan as an inline JPEG. The PDF has no text objects on this page.
+func scanStream(t testing.TB) string {
+	t.Helper()
+	img := image.NewGray(image.Rect(0, 0, 900, 1200))
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	f, err := opentype.Parse(goregular.TTF)
+	check(t, err)
+	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: 50, DPI: 72})
+	check(t, err)
+	defer face.Close()
+	d := font.Drawer{Dst: img, Src: image.Black, Face: face}
+	for i, line := range []string{"Searchable books", "Café y renovación automática"} {
+		d.Dot = fixed.P(65, 160+i*120)
+		d.DrawString(line)
+	}
+	var data bytes.Buffer
+	check(t, jpeg.Encode(&data, img, &jpeg.Options{Quality: 96}))
+	return fmt.Sprintf("q 180 0 0 240 0 0 cm BI /W 900 /H 1200 /CS /G /BPC 8 /F /DCTDecode ID\n%s\nEI Q\n", data.Bytes())
+}
+
+func TestBundledOCR(t *testing.T) {
+	if _, err := fs.Stat(ocrAssets, ocrBundle); err != nil {
+		t.Skip("run bin/prepare-ocr.sh to exercise the packaged models")
+	}
+	t.Setenv("PATH", t.TempDir())
+	input, output := t.TempDir(), t.TempDir()
+	original := pdfStreams("Scan", "BT /F1 10 Tf 8 180 Td (Original text) Tj ET", scanStream(t))
+	check(t, os.WriteFile(filepath.Join(input, "scan.pdf"), original, 0600))
+	args := []string{"-input", input, "-output", output}
+	index := func(extra ...string) catalogItem {
+		t.Helper()
+		check(t, run(append(args, extra...), io.Discard))
+		state := readCatalog(t, output)
+		return state.Books[state.Files["scan.pdf"].Hash]
+	}
+	if got := readPDFIndex(t, output, index()); len(got) != 2 || got[0] != "Original text" || got[1] != "" {
+		t.Fatalf("unexpected embedded text %q", got)
+	}
+	item := index("-ocr")
+	got := readPDFIndex(t, output, item)
+	if len(got) != 2 || got[0] != "Original text" || !strings.Contains(got[1], "Searchable books") ||
+		!strings.Contains(got[1], "renovación automática") || item.IndexedPages != 2 {
+		t.Fatalf("unexpected OCR text %q, note %q", got, item.Note)
+	}
+	before, err := os.Stat(filepath.Join(output, item.PDFText.Path))
+	check(t, err)
+	again := index("-ocr")
+	after, err := os.Stat(filepath.Join(output, again.PDFText.Path))
+	check(t, err)
+	if !os.SameFile(before, after) || readPDFIndex(t, output, index())[1] != "" {
+		t.Fatal("expected reuse and independent embedded-text mode")
+	}
+	check(t, run(append(args, "-audit"), io.Discard))
+	checkCompactOutput(t, output, false)
 }

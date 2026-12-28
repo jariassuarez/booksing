@@ -74,7 +74,7 @@ func run(args []string, out io.Writer) error {
 	flags.BoolVar(&opt.repair, "repair", false, "verify and regenerate damaged or missing outputs")
 	flags.BoolVar(&opt.readers, "readers", false, "include EPUB text and comic pages (uses additional disk space)")
 	pdfText := flags.Bool("pdf-text", true, "index PDF text for offline page search")
-	flags.BoolVar(&opt.ocr, "ocr", false, "use local Tesseract for PDF pages without text")
+	flags.BoolVar(&opt.ocr, "ocr", false, "use offline RapidOCR for scanned PDF pages without text")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -147,6 +147,9 @@ func generate(opt options, out io.Writer) error {
 	if !opt.audit {
 		if err := c.preparePDFSearch(); err != nil {
 			return err
+		}
+		if c.closeOCR != nil {
+			defer c.closeOCR()
 		}
 	}
 	if err := c.load(input); err != nil {

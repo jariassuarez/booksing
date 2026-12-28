@@ -83,6 +83,9 @@ func (c *catalog) renderShelves(next *catalogState) error {
 		if byPath[path] == nil {
 			byPath[path] = &authorEntry{Name: lang.authorName(b.Author), Path: path}
 		}
+		// Share the directory's spelling across shelf and PDF filters. These
+		// are presentation copies, so the manifest keeps the indexed credit.
+		b.Author = byPath[path].Name
 		byPath[path].Books = append(byPath[path].Books, b)
 	}
 	groups := make(map[string][]*authorEntry)

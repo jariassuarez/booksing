@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -197,12 +198,15 @@ func BenchmarkCatalog(b *testing.B) {
 				var state catalogState
 				check(b, json.Unmarshal(readFile(b, filepath.Join(opt.output, catalogManifest)), &state))
 				var rejected, indexed int
-				for _, rec := range state.Files {
+				for name, rec := range state.Files {
 					if rec.Failed != "" {
 						rejected++
 					}
 					if rec.Hash != "" {
 						indexed++
+						if !slices.Contains(state.Books[rec.Hash].Folders, filepath.ToSlash(filepath.Dir(name))) {
+							b.Fatal("missing source folder for", name)
+						}
 					}
 				}
 				if len(state.Books) != want || len(state.Files) != want+8 || rejected != 1 || indexed-want != 7 {

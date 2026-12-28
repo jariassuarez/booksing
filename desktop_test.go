@@ -27,6 +27,29 @@ func TestDesktop(t *testing.T) {
 	_, err := tk.NewTicker(20*time.Millisecond, d.poll)
 	check(t, err)
 	tk.Update()
+	if d.optionsOpen || !strings.Contains(d.optionsButton.Txt(), "Opciones") {
+		t.Fatal("expected a collapsed options menu")
+	}
+	d.optionsButton.Invoke()
+	tk.Update()
+	if !d.optionsOpen || d.ocr.Get() != "0" || d.pdfText.Get() != "1" {
+		t.Fatal("opening the menu must leave OCR off")
+	}
+	d.index.Invoke()
+	d.scans.Invoke()
+	if d.ocr.Get() != "1" || d.pdfText.Get() != "1" {
+		t.Fatal("opting into OCR should also enable indexing")
+	}
+	d.optionsButton.Invoke()
+	if d.optionsOpen || !strings.Contains(d.optionsButton.Txt(), "OCR") {
+		t.Fatal("show that OCR is active even with options closed")
+	}
+	d.optionsButton.Invoke()
+	d.index.Invoke()
+	d.index.Invoke()
+	if d.ocr.Get() != "0" {
+		t.Fatal("re-enabling indexing must not enable OCR")
+	}
 	testDesktopUpdates(t, d)
 	if d.start.Txt() != "Generar HTML" || d.readers.Get() != "0" || d.libraryName.Textvariable() != "" || d.pdfText.Get() != "1" || d.ocr.Get() != "0" {
 		t.Fatal(d.start.Txt(), d.readers.Get())
@@ -36,7 +59,7 @@ func TestDesktop(t *testing.T) {
 		t.Fatal(d.status.Txt())
 	}
 	d.toggle.Invoke()
-	if d.start.Txt() != "Generate HTML" {
+	if d.start.Txt() != "Generate HTML" || !strings.Contains(d.optionsButton.Txt(), "Options") {
 		t.Fatal(d.start.Txt())
 	}
 	input := t.TempDir()
@@ -48,7 +71,7 @@ func TestDesktop(t *testing.T) {
 	runButton := func(button *tk.TButtonWidget, success bool) {
 		t.Helper()
 		button.Invoke()
-		if !d.running || d.libraryName.State() != "disabled" {
+		if !d.running || d.libraryName.State() != "disabled" || d.optionsButton.State() != "disabled" {
 			t.Fatal("expected the library name to be locked during generation")
 		}
 		until := time.Now().Add(10 * time.Second)

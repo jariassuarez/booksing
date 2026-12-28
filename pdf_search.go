@@ -22,11 +22,11 @@ func (c *catalog) preparePDFSearch() error {
 	}
 	c.pdfMode = "text"
 	if c.options.ocr {
-		ocr, languages, err := localOCR(c.options.lang)
+		ocr, cleanup, err := localOCR(c.options.lang)
 		if err != nil {
 			return err
 		}
-		c.ocr, c.pdfMode = ocr, "ocr-"+languages
+		c.ocr, c.closeOCR, c.pdfMode = ocr, cleanup, ocrMode
 	}
 	return nil
 }
@@ -102,8 +102,8 @@ func encodePages(pages []string) ([]byte, error) {
 }
 
 type pdfSource struct {
-	Title, Author, Index string
-	Original             template.URL
+	*catalogItem
+	Original template.URL
 }
 
 type pdfDirectory struct {
@@ -123,8 +123,8 @@ func (c *catalog) renderPDFSearch(books []*catalogItem, next *catalogState) (boo
 		if item.PDFText != nil {
 			directory.IndexedPages += item.IndexedPages
 			directory.Documents = append(directory.Documents, pdfSource{
-				Title: item.Title, Author: item.Author, Index: item.PDFText.Path,
-				Original: originalURL(filepath.Join(next.Source, item.Path)),
+				catalogItem: item,
+				Original:    originalURL(filepath.Join(next.Source, item.Path)),
 			})
 		}
 	}

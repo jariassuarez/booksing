@@ -2,7 +2,7 @@
 
 ## Standalone generation
 
-With no arguments, Booksing opens the Spanish desktop window. The user can switch to English, browse or type input and output folders, set a library name and opt into EPUB text and comic images. Generate, check and repair run one at a time. Repair requires confirmation in the window. Success enables links to the library and report.
+With no arguments, Booksing opens the Spanish desktop window. The main view contains the input and output folders and generation, library and report buttons. The collapsed Options menu holds the language switch, library name, reader previews, PDF indexing, local OCR, update checks, integrity check and repair. Generate, check and repair run one at a time. Repair requires confirmation in the window. Success enables links to the library and report.
 
 Desktop update checks are opt-in. The empty marker `Booksing/check-for-updates` in the user's configuration directory enables a background query to the latest GitHub release of `jariassuarez/booksing` at startup and when first selected. Disabling checks cancels pending requests. Only a higher stable semantic version prompts the user, and only while the UI is idle. CLI and server modes never check.
 
@@ -11,6 +11,10 @@ With confirmation, the desktop downloads the matching Windows executable or Linu
 Automation accepts both `-input` and `-output` together. The `-lang` option selects the generated page language. The library name (`-name`) appears as escaped text in each header and after the page title in the browser tab. A blank name reuses the saved setting, defaulting to Booksing.
 
 The generator streams each new accepted file through SHA-256 without staging or copying its contents. It records rejections in the report. Each distinct digest gets one page under `pages/`. Navigation uses relative links. The original book link is an absolute, encoded `file:` URL for the first matching input in report order. A remaining duplicate takes over if that path disappears. Windows drive letters are part of the path and UNC servers are URL authorities.
+
+Each version 2 book entry contains `Folders`, the sorted, distinct parent directories of every accepted source with that digest. Paths are relative to the input folder, use slash separators and use `.` for files at the root. Rebuilding an existing version 2 catalog derives this field from current receipts, including cached duplicates. Folder changes refresh the affected detail page, author shelf and search listings. Folder links on the detail page select the corresponding path in the main shelf.
+
+**Options** on the shelf combines exact selections for folder, author, format, language, publisher and series with accent-insensitive keyword search. A folder includes its descendants at directory boundaries. Root matches direct files only. Counts reflect distinct books on the page's full shelf. Sorting by title, author, file size or page count precedes pagination into 36 books per page. The fragment stores nonempty selections, query, sort and page. Reset clears them. The PDF search link carries the folder and author selection.
 
 The toolbar opens on **All books**. **Authors** opens `authors.html`, with links to static files in `authors/`. Each author page keeps the main shelf's title search, filtering and pagination. Spanish and English sorting use the selected catalog locale. Author names use the indexed display order. Case folding, whitespace normalization and Unicode normalization group equivalent spellings. Distinct accents remain separate names. Each page contains unique books in title order.
 
@@ -26,9 +30,11 @@ The audit compares each indexed source and generated artifact against recorded S
 
 ### PDF text search
 
-PDFium extracts embedded text by physical page. Each index covers up to 20,000 pages and 32 MiB of normalized text per PDF, with a limit of 524,288 embedded characters per page. Whitespace becomes a single space. Missing text leaves an empty entry. Extraction problems and the number of searchable pages appear in the report. The optional local Tesseract process receives pages without text as grayscale images up to 2,000 × 2,400 pixels on standard input. Each invocation has a 45-second timeout. The available Spanish and English models run in the selected UI language order.
+PDFium extracts embedded text by physical page. Each index covers up to 20,000 pages and 32 MiB of normalized text per PDF, with a limit of 524,288 embedded characters per page. Whitespace becomes a single space. Missing text leaves an empty entry. Extraction problems and the number of searchable pages appear in the report.
 
-The main shelf links to `pdf-search.html`. The browser reads one compressed index at a time from `pdf-text/` and searches case- and accent-insensitively. Unquoted terms must occur on the same page in any order. Exact phrases require consecutive words. Results show one excerpt per matching page in groups of 50. Links append `#page=N` to the encoded original URL, where N starts at 1. External PDF viewers may ignore the page fragment.
+OCR starts disabled. Selecting it enables indexing. Disabling indexing clears the OCR checkbox. In automation `-ocr` requires PDF text indexing. Only an opted-in generation unpacks the bundled RapidOCR worker, native runtime and models into a private temporary directory. Booksing checks the worker before loading the catalog and removes the directory after generation. The worker receives a rendered PNG up to 2,000 × 2,400 pixels through standard input for each page without embedded text. Each process has a 45-second timeout and a 1 MiB output limit. The Latin recognition model works independently of the interface language. Its pipeline version forms part of the PDF index key.
+
+The main shelf links to `pdf-search.html`. The browser applies the selected author and folder before loading indexes, then reads one compressed index at a time from `pdf-text/` and searches case- and accent-insensitively. Unquoted terms must occur on the same page in any order. Exact phrases require consecutive words. Results show one excerpt per matching page in groups of 50. Links append `#page=N` to the encoded original URL, where N starts at 1. External PDF viewers may ignore the page fragment.
 
 The manifest records the PDF mode and active text files. Switching modes refreshes PDF pages independently of other formats. The search page and active index files participate in audit and repair. Text indexes can contain sensitive information even after a source disappears. Use a new export folder to exclude previously indexed content.
 

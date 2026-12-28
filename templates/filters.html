@@ -1,0 +1,141 @@
+{{define "options"}}
+<details id="options">
+<summary><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 6h4m4 0h8M2 14h8m4 0h4"/><circle cx="8" cy="6" r="2"/><circle cx="12" cy="14" r="2"/></svg>
+{{tr "Opciones" "Options"}} <span id="selection"></span></summary>
+<div class="filters">
+<div><label for="folder">{{tr "Carpeta" "Folder"}}</label><select id="folder" name="folder"><option value="">{{tr "Todas las carpetas" "All folders"}}</option></select></div>
+{{if ne . "author"}}<div><label for="author">{{tr "Autor" "Author"}}</label><select id="author" name="author"><option value="">{{tr "Todos los autores" "All authors"}}</option></select></div>{{end}}
+{{if eq . "pdf"}}
+<label class="exact"><input type="checkbox" id="exact">{{tr "Frase exacta" "Exact phrase"}}</label>
+{{else}}
+<div><label for="format">{{tr "Formato" "Format"}}</label><select id="format" name="f"><option value="">{{tr "Todos los formatos" "All formats"}}</option></select></div>
+<div><label for="language">{{tr "Idioma" "Language"}}</label><select id="language" name="language"><option value="">{{tr "Todos los idiomas" "All languages"}}</option></select></div>
+<div><label for="publisher">{{tr "Editorial" "Publisher"}}</label><select id="publisher" name="publisher"><option value="">{{tr "Todas las editoriales" "All publishers"}}</option></select></div>
+<div><label for="series">{{tr "Serie" "Series"}}</label><select id="series" name="series"><option value="">{{tr "Todas las series" "All series"}}</option></select></div>
+<div><label for="sort">{{tr "Ordenar por" "Sort by"}}</label><select id="sort">
+<option value="">{{tr "Título (A–Z)" "Title (A–Z)"}}</option>
+<option value="reverse">{{tr "Título (Z–A)" "Title (Z–A)"}}</option>
+<option value="author">{{tr "Autor (A–Z)" "Author (A–Z)"}}</option>
+<option value="size">{{tr "Tamaño (mayor primero)" "Size (largest first)"}}</option>
+<option value="pages">{{tr "Páginas (más primero)" "Pages (most first)"}}</option>
+</select></div>
+{{end}}
+<button type="button" id="reset">{{tr "Restablecer filtros" "Reset filters"}}</button>
+</div>
+</details>
+{{end}}
+
+{{define "filtersJS"}}
+const byID = id => document.getElementById(id)
+const state = new URLSearchParams(location.hash.slice(1))
+const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+const collator = new Intl.Collator(document.documentElement.lang, {sensitivity:'accent',numeric:true})
+
+// One record per book, with each ancestor counted once across all its copies.
+function bookFilters(nodes, changed) {
+  const records = Array.from(nodes, node => {
+    const d = node.dataset
+    const paths = JSON.parse(d.folders)
+    const folder = new Set()
+    for (let path of paths) {
+      folder.add(path)
+      while (path.includes('/')) {
+        path = path.slice(0, path.lastIndexOf('/'))
+        folder.add(path)
+      }
+    }
+    const values = {folder:[...folder], author:[d.author], f:[d.kind?.toUpperCase()],
+      language:[d.language], publisher:[d.publisher], series:[d.series]}
+    const key = fold([d.key, d.author, d.kind, d.language, d.publisher, d.series, ...paths].join(' '))
+    return {node, values, key}
+  })
+
+  const fields = Array.from(document.querySelectorAll('#options select[name]'), select => {
+    const name = select.name
+    const choices = new Map()
+    for (const {values} of records) {
+      for (const value of values[name]) {
+        if (value) choices.set(value, (choices.get(value) || 0) + 1)
+      }
+    }
+    // A selected shelf folder may contain no searchable PDFs.
+    const saved = state.get(name)
+    if (saved && !choices.has(saved)) choices.set(saved, 0)
+    const label = value => name === 'folder' && value === '.' ? {{tr "Carpeta raíz" "Root folder"}} : value
+    const options = [...choices.keys()].sort(name === 'folder' ? compareFolders : collator.compare).map(value =>
+      new Option(label(value) + ' (' + choices.get(value) + ')', value))
+    for (const option of options) select.append(option)
+    select.disabled = !options.length
+    select.value = saved || ''
+    select.onchange = changed
+    if (options.length > 12) {
+      const search = document.createElement('input')
+      search.type = 'search'
+      search.placeholder = {{tr "Filtrar lista…" "Filter list…"}}
+      search.setAttribute('aria-label', search.placeholder + ' ' + select.labels[0].textContent)
+      search.oninput = () => {
+        const term = fold(search.value.trim())
+        for (const option of options) option.hidden = !option.selected && !fold(label(option.value)).includes(term)
+      }
+      search.onkeydown = event => { if (event.key === 'Enter') event.preventDefault() }
+      select.before(search)
+    }
+    return select
+  })
+  const sort = byID('sort'), exact = byID('exact')
+  if (sort) {
+    sort.value = state.get('sort') || ''
+    if (sort.selectedIndex < 0) sort.selectedIndex = 0
+    sort.onchange = changed
+  }
+  if (exact) {
+    exact.checked = state.get('exact') === '1'
+    exact.onchange = changed
+  }
+  byID('reset').onclick = () => {
+    for (const field of fields) field.value = ''
+    for (const input of document.querySelectorAll('#options input[type=search]')) {
+      input.value = ''
+      input.oninput()
+    }
+    if (sort) sort.value = ''
+    if (exact) exact.checked = false
+    byID('query').value = ''
+    changed()
+  }
+  return function filter(words = []) {
+    const params = new URLSearchParams()
+    const active = fields.filter(select => select.value)
+    const labels = []
+    for (const select of active) {
+      params.set(select.name, select.value)
+      labels.push(select.selectedOptions[0].text.replace(/ \(\d+\)$/, ''))
+    }
+    if (sort?.value) {
+      params.set('sort', sort.value)
+      labels.push(sort.selectedOptions[0].text)
+    }
+    if (exact?.checked) {
+      params.set('exact','1')
+      labels.push(exact.labels[0].textContent)
+    }
+    byID('selection').textContent = labels.join(' · ')
+    const found = records.filter(({values,key}) => active.every(s => values[s.name].includes(s.value)) &&
+      words.every(word => key.includes(word))).map(record => record.node)
+    return {found, params}
+  }
+}
+
+// Keep siblings together even when another name starts with the same prefix.
+function compareFolders(a, b) {
+  const left = a.split('/'), right = b.split('/')
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    if (left[i] !== right[i]) return collator.compare(left[i], right[i]) || (left[i] < right[i] ? -1 : 1)
+  }
+  return left.length - right.length
+}
+
+function remember(params) {
+  try { history.replaceState(null,'','#'+params) } catch {}
+}
+{{end}}

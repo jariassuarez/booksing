@@ -10,22 +10,31 @@
 <input type="search" id="query" aria-label="{{tr "Buscar dentro de los PDF" "Search inside PDFs"}}" placeholder="{{tr "Palabras o «frase exacta»" "Words or “exact phrase”"}}" required autofocus>
 <button class="action" type="submit">{{tr "Buscar" "Search"}}</button>
 </div>
-<label><input type="checkbox" id="exact">{{tr "Frase exacta" "Exact phrase"}}</label>
+{{template "options" "pdf"}}
 </form>
 <p id="status" role="status">{{tr "Ejemplo" "Example"}} · {{tr "«renovación automática»" "“automatic renewal”"}}</p>
 <section id="matches"></section>
 <button id="more" hidden>{{tr "Mostrar más resultados" "Show more results"}}</button>
 <div hidden id="sources">{{range .Documents}}
-<a href="{{.Original}}" data-index="{{.Index}}" data-author="{{authorName .Author}}">{{.Title}}</a>{{end}}
+<a href="{{.Original}}" data-index="{{.PDFText.Path}}" data-author="{{authorName .Author}}" data-folders="{{folderJSON .Folders}}">{{.Title}}</a>{{end}}
 </div>
 <script>
-const sources = Array.from(document.querySelectorAll('#sources a'))
+{{template "filtersJS"}}
+const filter = bookFilters(document.querySelectorAll('#sources a'), updateScope)
 const query = document.getElementById('query'), exact = document.getElementById('exact')
 const statusText = document.getElementById('status'), results = document.getElementById('matches')
 const more = document.getElementById('more')
-const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const pageSize = 50
 let active = 0, hits = [], shown = 0
+let sources
+
+function updateScope() {
+  clearSearch()
+  const {found, params} = filter()
+  sources = found
+  remember(params)
+  statusText.textContent = {{tr "Documentos seleccionados " "Selected documents "}} + sources.length
+}
 
 // Load one local index at a time. The generated script contains only
 // compressed page text and attaches it to its own script element.
@@ -131,8 +140,9 @@ async function search(event) {
   more.hidden = shown >= hits.length
 }
 document.getElementById('search').onsubmit = search
-query.oninput = exact.onchange = clearSearch
+query.oninput = clearSearch
 more.onclick = showMore
+updateScope()
 </script>
 {{else}}<p>{{tr "No hay texto de PDF disponible para buscar. Consulta el informe de importación." "There is no searchable PDF text. Check the import report."}}</p>{{end}}
 </main></body></html>{{end}}

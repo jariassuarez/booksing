@@ -58,6 +58,10 @@ The version 2 catalog retains the library name and the digest of each generated 
 
 ## ADR 009 · Keep PDF page search local
 
-PDFium extracts one page at a time. Optional Tesseract OCR receives only images of pages without text. The generator stores one gzip-compressed text index per searchable PDF. Each index uses a local script containing base64 data so browsers can read it from disk without a server. The search page decompresses each document on demand, retaining physical page numbers for links into the source PDF.
+PDFium extracts one page at a time. The generator stores one gzip-compressed text index per searchable PDF. Each index uses a local script containing base64 data so browsers can read it from disk without a server. The search page decompresses each selected document on demand, retaining physical page numbers for links into the source PDF.
 
-This adds generation time and stores searchable text in the output. Users can disable indexing. A search reads each active index, so latency depends on the volume of text and local storage speed.
+The desktop packages bundle a RapidOCR worker with local Latin-script recognition. This increases package size and keeps model downloads out of catalog generation. Opting in runs a separate process for each page without text. Each process pays the model loading cost, and a native failure or timeout stays isolated to one page. Users can disable indexing to exclude searchable text from a new export.
+
+## ADR 010 · Preserve source folders across deduplication
+
+The collector records the parent folder of every accepted path, including reused receipts, before choosing one original per digest. Each book keeps a sorted list of distinct relative folders. This allows the offline shelf to count a book once under a common ancestor and still list it under every matching subfolder. The browser builds filter lists from the current shelf and keeps selections in the URL fragment. Folder membership requires no extra copies or server.

@@ -1,0 +1,6 @@
+github.com/chennqqi/go-rapidocr v0.1.2 h1:zPpX13FVj7yyGV+3R4yYQmtQM/g54g9rOGu6Ck9GkLA=
+github.com/chennqqi/go-rapidocr v0.1.2/go.mod h1:hWxcJvLh2/8RprIu3NoX7xc4q+3nYjx3QU1SJtwN/JY=
+github.com/ebitengine/purego v0.11.2 h1:WWiTx8rD8zYdOwSj8O/NiNbsOvSAgJMTlyV1XlbUSeU=
+github.com/ebitengine/purego v0.11.2/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
+golang.org/x/image v0.32.0 h1:6lZQWq75h7L5IWNk0r+SCpUJ6tUVd3v4ZHnbRKLkUDQ=
+golang.org/x/image v0.32.0/go.mod h1:/R37rrQmKXtO6tYXAjtDLwQgFLHmhW+V6ayXlxzP2Pc=

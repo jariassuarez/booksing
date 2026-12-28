@@ -1,6 +1,6 @@
 # Booksing
 
-Create a small HTML catalog of your EPUB, PDF, CBZ and CBR files on Windows or Linux. **Booksing links to your originals without copying the books.** Browse the catalog directly from disk and keep the input folder connected to open books. The window opens in Spanish. Click **English** to switch the interface and generated pages to English.
+Create a small HTML catalog of your EPUB, PDF, CBZ and CBR files on Windows or Linux. **Booksing links to your originals without copying the books.** Browse the catalog directly from disk and keep the input folder connected to open books. The window opens in Spanish. Choose **Opciones → English** to switch the interface and generated pages to English.
 
 ## Create a library
 
@@ -8,29 +8,37 @@ Download the [Windows executable](https://github.com/jariassuarez/booksing/relea
 
 1. Choose **Carpeta de entrada** (Input folder) and select the folder containing your books. Booksing scans every level of subfolders and skips symbolic links.
 2. Choose **Carpeta de salida** (Output folder). Use a new or empty folder on the first run. Neither folder may contain the other.
-3. Optionally enter a **Nombre de la biblioteca** (Library name). It replaces Booksing in the header and browser tab of every page. Leave it blank to keep the saved name or use Booksing for a new library.
-4. Leave **Save EPUB text and comic pages** unchecked for a compact catalog. Enabling it can use substantial space, especially for comics. **Index PDF text** is on by default. Local OCR is optional. Click **Generar HTML** (Generate HTML).
+3. Open **Opciones** (Options) to customize the export. **Nombre de la biblioteca** (Library name) sets the header and browser tab title. Leave it blank to keep the saved name or use Booksing for a new library.
+4. **Index PDF text** is on by default. Local OCR and **Save EPUB text and comic pages** are off by default. Saving comic images can use substantial disk space. Click **Generar HTML** (Generate HTML).
 5. Click **Abrir biblioteca** (Open library) to open `index.html` in your browser. **Ver informe** (View report) shows the outcome for each file.
 
 **Upgrading an existing library?** Choose a new, empty output folder for the smallest export. Reusing an old folder updates the links in place and leaves previous copies and extracted images on disk. Check that the new links work and that your originals are backed up before removing any older output yourself.
 
 ## Update Booksing
 
-Enable **Buscar actualizaciones en GitHub al iniciar** (Check GitHub for updates at startup) in the desktop window. This setting is off by default and is saved for your user account. Booksing checks the [latest stable release](https://github.com/jariassuarez/booksing/releases/latest) when you enable it and each time you open the app. You can keep using the catalog offline.
+Under **Options**, enable **Buscar actualizaciones en GitHub al iniciar** (Check GitHub for updates at startup). This setting is off by default and is saved for your user account. Booksing checks the [latest stable release](https://github.com/jariassuarez/booksing/releases/latest) when you enable it and each time you open the app. You can keep using the catalog offline.
 
 If a newer version is available, choose **Yes** to download and install it. Booksing verifies the package before replacing the Windows executable or Linux AppImage. Close and reopen Booksing to use the update. Choose **No** to skip it for this session. Unpackaged Linux builds offer to open the release page instead. If your installation folder is read-only, download the new package manually.
 
+## Browse by folder and filter books
+
+Open **Options** below the search box in `index.html`. Choose **Folder** to see books from a source folder and all its subfolders. For example, selecting `COMICS` includes `COMICS/Marvel` and `COMICS/DC`. Select `COMICS/Marvel` to narrow the results or **Root folder** for files directly inside the input folder. On a book's detail page, click any part of a folder path to browse that folder.
+
+Combine the folder with author, format, language, publisher, series and search terms. The numbers in each list count distinct books on that shelf. In long lists, type in **Filter list** to narrow the choices, then select a value. Sort by title, author, size or page count. Use **Reset filters** to clear the selection and search. Your browser's Back button restores the shelf selection and page.
+
+**Already have a library?** Run **Generate HTML** again with the same folders. Booksing records every source folder for each book, including duplicates. The output stays compact and the original files stay in place.
+
 ## Browse by author
 
-The library opens on **Todos los libros** (All books). Choose **Autores** (Authors) in the top toolbar for an alphabetical directory with book counts. Search for a name or jump to its initial. Select a name to show only that author's books, ordered by title. The search box and format filter still work within that selection. Choose **Todos los libros** to return to the whole collection.
+The library opens on **Todos los libros** (All books). Choose **Autores** (Authors) in the top toolbar for an alphabetical directory with book counts. Search for a name or jump to its initial. Select a name to show only that author's books, ordered by title. Search and **Options** still work within that selection. Choose **Todos los libros** to return to the whole collection.
 
 Names sort as displayed, using the language selected for the catalog. Each book appears under its indexed author credit. Missing names are grouped under **Autor desconocido** (Unknown author). For an existing library, run **Generar HTML** again with the same folders and settings to add the directory.
 
 ## Search inside PDFs
 
-Keep **Indexar texto de los PDF** (Index PDF text) enabled and generate the catalog. Open **Buscar en PDF** (Search PDFs) beside the format filter on the main shelf. Type words to find pages containing all of them. For consecutive words, select **Frase exacta** (Exact phrase) or use quotation marks such as `«renovación automática»`. Searches ignore case and accents. Click a result above its highlighted excerpt to open the original at that page in a browser with PDF page navigation support.
+Keep **Indexar texto de los PDF** (Index PDF text) enabled and generate the catalog. Open **Buscar en PDF** (Search PDFs) beside the search box. Your folder and author selections carry over. Use **Options** to change them or enable **Frase exacta** (Exact phrase). Type words to find pages containing all of them, or try `«renovación automática»` for consecutive words. Searches ignore case and accents. Click a result to open the original at that page in a browser with PDF page navigation support.
 
-For scans, install Tesseract locally with the Spanish (`spa`) or English (`eng`) language data. Make `tesseract` available on PATH or install it in `Program Files\Tesseract-OCR` on Windows. On Ubuntu, the packages are `tesseract-ocr`, `tesseract-ocr-spa` and `tesseract-ocr-eng`. Select **OCR local para escaneos** (Local OCR for scans) and generate again. Only pages without embedded text go through OCR. Booksing keeps the recognized text and discards the page images. OCR can miss words. The report lists searchable page counts per PDF.
+**OCR is off each time you start Booksing.** To include scans, choose **Options → Local OCR for scanned PDFs** in the desktop app and generate again. The desktop packages include RapidOCR and a Latin-script model for languages including Spanish and English. Recognition runs offline on the CPU. Only PDF pages without embedded text go through OCR. Booksing indexes the recognized text and discards the page images. Processing can take time and may miss words, especially with stylized lettering. Check the report for searchable page counts. Turning off PDF indexing also clears the OCR checkbox.
 
 Search works from disk in a modern browser with gzip decompression support. **The compressed index contains readable document text.** Keep it private. To exclude PDF text, turn off indexing and choose a new output folder. Regenerating leaves unused indexes on disk.
 
@@ -42,7 +50,7 @@ The catalog uses relative links for navigation and absolute `file:` links to the
 
 | Output | Purpose |
 | --- | --- |
-| `index.html` | Search by title, author, series, publisher, ISBN or language. Filter by format. |
+| `index.html` | Search metadata, browse source folders and combine filters and sorting under Options. |
 | `authors.html` and `authors/` | Alphabetical author directory and a separate offline page per author. |
 | `pages/` | One detail page per unique book with a link to the original file. Optional EPUB text appears here. |
 | `pdf-search.html` and `pdf-text/` | Offline PDF search and compressed per-document text indexes with page boundaries. |
@@ -61,7 +69,7 @@ Run the program again with the same folders. Booksing reuses existing metadata a
 
 To rename a library, enter a different name and generate again. Enter **Booksing** to restore the default. You can also edit the plain text inside `<title>` or the header’s `<strong>` in an individual HTML file. Those edits survive normal updates and integrity checks. Renaming the library replaces both fields across the catalog.
 
-Use **Comprobar integridad** (Check integrity) to verify files without changing them. If a generated file is damaged, **Reparar** (Repair) asks for confirmation before setting aside the changed output and rebuilding from verified originals. Repair cannot restore a missing original.
+Under **Options**, use **Comprobar integridad** (Check integrity) to verify files without changing them. If a generated file is damaged, **Reparar** (Repair) asks for confirmation before setting aside the changed output and rebuilding from verified originals. Repair cannot restore a missing original.
 
 ## Optional automation
 
@@ -83,7 +91,7 @@ For scripts, supply both folder paths. Running without arguments opens the deskt
 | `-retry PATH` | Reprocess a known relative input path even when its size and timestamp match. Use the spelling shown in the report. |
 | `-readers` | Include EPUB text and individual comic images. Off by default. |
 | `-pdf-text=false` | Skip PDF text indexing and omit the PDF search link. |
-| `-ocr` | Use local Tesseract on pages without text. Requires PDF text indexing. |
+| `-ocr` | Opt into bundled RapidOCR for PDF pages without embedded text. Requires PDF text indexing. |
 | `-languages en,nl` | Limit results to matching metadata languages. By default all languages are included. |
 | `-max-size BYTES` | Skip larger files. The default is unlimited. |
 | `-workers N` | Choose 1–64 workers. Automatic mode uses up to 8. |

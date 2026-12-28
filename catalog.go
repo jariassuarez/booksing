@@ -28,12 +28,20 @@ type artifact struct {
 
 type catalogItem struct {
 	Book
+	Folders      []string
 	Detail       artifact
 	CoverDigest  string
 	Images       []artifact `json:",omitempty"`
 	Note         string     `json:",omitempty"`
 	PDFText      *artifact  `json:",omitempty"`
 	IndexedPages int        `json:",omitempty"`
+}
+
+// A single item may be present in several source folders. Keep the primary
+// original independent of the order in which the scan workers finish.
+type catalogJob struct {
+	outcome
+	folders []string
 }
 
 type catalogState struct {
@@ -49,14 +57,15 @@ type catalogState struct {
 }
 
 type catalog struct {
-	root    *os.Root
-	options options
-	out     io.Writer
-	old     catalogState
-	recheck map[string]bool
-	pages   *template.Template
-	pdfMode string
-	ocr     pdfcover.OCR
+	root     *os.Root
+	options  options
+	out      io.Writer
+	old      catalogState
+	recheck  map[string]bool
+	pages    *template.Template
+	pdfMode  string
+	ocr      pdfcover.OCR
+	closeOCR func()
 }
 
 type fileResult struct{ Name, Status, Reason string }
@@ -163,7 +172,7 @@ func (c *catalog) build(im *importer) error {
 			im.state.Files[name] = rec
 		}
 	}
-	jobs := make(map[string]outcome)
+	jobs := make(map[string]*catalogJob)
 	var failures, cached int
 	var firstError error
 	for res := range im.scan() {
@@ -178,9 +187,14 @@ func (c *catalog) build(im *importer) error {
 		next.Files[res.path] = res.record
 		if hash := res.record.Hash; hash != "" {
 			// Pick the same original as the report, including cached duplicates.
-			if prior, ok := jobs[hash]; !ok || res.path < prior.path {
-				jobs[hash] = res
+			job := jobs[hash]
+			if job == nil {
+				job = &catalogJob{outcome: res}
+				jobs[hash] = job
+			} else if res.path < job.path {
+				job.outcome = res
 			}
+			job.folders = append(job.folders, filepath.ToSlash(filepath.Dir(res.path)))
 		}
 		if c.options.notify != nil {
 			c.options.update(progress{current: len(next.Files), label: filepath.Base(res.path)})
@@ -201,16 +215,18 @@ func (c *catalog) build(im *importer) error {
 		return fmt.Errorf(c.options.lang.text("Errores de importación (%d). Revisa %w", "Import errors (%d). Check %w"), failures, firstError)
 	}
 	for hash, res := range jobs {
+		slices.Sort(res.folders)
+		res.folders = slices.Compact(res.folders)
 		if !res.cached {
 			continue
 		}
 		old := c.old.Books[hash]
-		if old.Path == res.path && c.old.LibraryName == next.LibraryName && (old.Format != "pdf" || c.old.PDFMode == next.PDFMode) {
+		if old.Path == res.path && slices.Equal(old.Folders, res.folders) && c.old.LibraryName == next.LibraryName &&
+			(old.Format != "pdf" || c.old.PDFMode == next.PDFMode) {
 			next.Books[hash] = old
 			delete(jobs, hash)
 		} else {
 			res.book = old.Book
-			jobs[hash] = res
 		}
 	}
 	if err := c.renderPages(jobs, im, next.Books); err != nil {
@@ -253,7 +269,7 @@ func (c *catalog) build(im *importer) error {
 	}
 	if c.old.Version != next.Version || c.old.LibraryName != next.LibraryName || c.old.Policy != policy ||
 		c.old.PDFMode != next.PDFMode || c.old.PDFSearch != next.PDFSearch ||
-		cached != len(report) || len(report) != len(c.old.Files) || next.Index != c.old.Index ||
+		len(jobs) != 0 || cached != len(report) || len(report) != len(c.old.Files) || next.Index != c.old.Index ||
 		next.Report != c.old.Report || next.Authors != c.old.Authors || !maps.Equal(next.AuthorPages, c.old.AuthorPages) {
 		if err := c.save(next); err != nil {
 			return err

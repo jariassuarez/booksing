@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"path/filepath"
+	"strings"
 
 	"github.com/jariassuarez/booksing/v12/comic"
 	"github.com/jariassuarez/booksing/v12/epub"
@@ -19,8 +21,29 @@ const defaultLibraryName = "Booksing"
 
 func pageTemplates(lang uiLanguage, name string) *template.Template {
 	funcs := template.FuncMap{"tr": lang.text, "authorName": lang.authorName, "authorPath": authorPath,
+		"breadcrumbs": lang.breadcrumbs,
+		"folderJSON": func(folders []string) (string, error) {
+			data, err := json.Marshal(folders)
+			return string(data), err
+		},
 		"libraryName": func() string { return name }}
 	return template.Must(template.New("library").Funcs(funcs).ParseFS(layouts, "templates/*.html"))
+}
+
+type folderLink struct{ Name, Path string }
+
+func (l uiLanguage) breadcrumbs(folder string) []folderLink {
+	if folder == "." {
+		return []folderLink{{l.text("Carpeta raíz", "Root folder"), "."}}
+	}
+	var links []folderLink
+	var path string
+	for _, name := range strings.Split(folder, "/") {
+		path += name
+		links = append(links, folderLink{name, path})
+		path += "/"
+	}
+	return links
 }
 
 func (c *catalog) html(path, layout string, value any, previous string) (artifact, error) {
@@ -37,8 +60,8 @@ type detailPage struct {
 	Text     string
 }
 
-func (c *catalog) renderItem(res outcome, im *importer) (catalogItem, error) {
-	item := catalogItem{Book: res.book}
+func (c *catalog) renderItem(res *catalogJob, im *importer) (catalogItem, error) {
+	item := catalogItem{Book: res.book, Folders: res.folders}
 	item.Path = res.path
 	if item.Format == "pdf" && !item.HasCover {
 		item.Note = c.options.lang.text("No se pudo generar la portada. Puedes abrir el PDF.", "Cover unavailable. You can still open the PDF.")
@@ -57,7 +80,7 @@ func (c *catalog) renderItem(res outcome, im *importer) (catalogItem, error) {
 	}
 	var text string
 	if c.pdfMode != "" && item.Format == "pdf" {
-		if err := c.indexPDF(&item, res, im); err != nil {
+		if err := c.indexPDF(&item, res.outcome, im); err != nil {
 			return item, err
 		}
 	}
@@ -103,7 +126,7 @@ func (c *catalog) renderItem(res outcome, im *importer) (catalogItem, error) {
 
 // Render each distinct new book once. Workers own separate output paths and
 // the collector alone updates the manifest.
-func (c *catalog) renderPages(jobs map[string]outcome, im *importer, books map[string]catalogItem) error {
+func (c *catalog) renderPages(jobs map[string]*catalogJob, im *importer, books map[string]catalogItem) error {
 	if len(jobs) == 0 {
 		return nil
 	}
@@ -111,7 +134,7 @@ func (c *catalog) renderPages(jobs map[string]outcome, im *importer, books map[s
 		item catalogItem
 		err  error
 	}
-	input := make(chan outcome)
+	input := make(chan *catalogJob)
 	output := make(chan result)
 	for range min(len(jobs), im.cfg.Workers) {
 		go func() {
