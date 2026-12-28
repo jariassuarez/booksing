@@ -17,7 +17,7 @@ import (
 var layouts embed.FS
 
 func pageTemplates(lang uiLanguage) *template.Template {
-	funcs := template.FuncMap{"tr": lang.text}
+	funcs := template.FuncMap{"tr": lang.text, "authorName": lang.authorName, "authorPath": authorPath}
 	return template.Must(template.New("library").Funcs(funcs).ParseFS(layouts, "templates/*.html"))
 }
 

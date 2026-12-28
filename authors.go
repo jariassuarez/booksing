@@ -1,0 +1,140 @@
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
+	"golang.org/x/text/unicode/norm"
+)
+
+type shelf struct {
+	Name, Prefix string
+	Books        []*catalogItem
+}
+
+type authorEntry struct {
+	Name, Path string
+	Books      []*catalogItem
+}
+
+type authorSection struct {
+	Initial string
+	Authors []*authorEntry
+}
+
+type authorRecord struct {
+	Digest, Signature string
+}
+
+// Use the full displayed credit, never an approximate text search or a raw
+// filesystem name. Case and equivalent Unicode spellings share one page.
+func authorPath(name string) string {
+	key := norm.NFC.String(cases.Fold().String(strings.Join(strings.Fields(name), " ")))
+	return fmt.Sprintf("authors/%x.html", sha256.Sum256([]byte(key)))
+}
+
+func (l uiLanguage) authorName(name string) string {
+	if name == "" || strings.EqualFold(name, "Unknown") {
+		return l.text("Autor desconocido", "Unknown author")
+	}
+	return norm.NFC.String(name)
+}
+
+func (l uiLanguage) initial(name string) string {
+	r, _ := utf8.DecodeRuneInString(name)
+	r = unicode.ToUpper(r)
+	if !unicode.IsLetter(r) {
+		return "#"
+	}
+	if r == 'Ñ' && l != "en" {
+		return "Ñ"
+	}
+	base, _ := utf8.DecodeRuneInString(norm.NFD.String(string(r)))
+	return string(base)
+}
+
+// Build all lists from the unique catalog items, including reused books.
+func (c *catalog) renderShelves(next *catalogState) error {
+	lang := c.options.lang
+	order := collate.New(language.Make(lang.text("es", "en")), collate.IgnoreCase)
+	books := make([]*catalogItem, 0, len(next.Books))
+	for _, b := range next.Books {
+		books = append(books, &b)
+	}
+	slices.SortFunc(books, func(a, b *catalogItem) int {
+		if n := order.CompareString(a.Title, b.Title); n != 0 {
+			return n
+		}
+		return strings.Compare(a.Hash, b.Hash)
+	})
+
+	byPath := make(map[string]*authorEntry)
+	for _, b := range books {
+		path := authorPath(b.Author)
+		if byPath[path] == nil {
+			byPath[path] = &authorEntry{Name: lang.authorName(b.Author), Path: path}
+		}
+		byPath[path].Books = append(byPath[path].Books, b)
+	}
+	groups := make(map[string][]*authorEntry)
+	next.AuthorPages = make(map[string]authorRecord, len(byPath))
+	for path, entry := range byPath {
+		initial := lang.initial(entry.Name)
+		groups[initial] = append(groups[initial], entry)
+		record, err := c.renderAuthor(entry)
+		if err != nil {
+			return err
+		}
+		next.AuthorPages[path] = record
+	}
+	// Remember ownership of retired pages without listing them. If a name
+	// returns we can safely update our last output while preserving user edits.
+	for path, prior := range c.old.AuthorPages {
+		if byPath[path] == nil {
+			next.AuthorPages[path] = authorRecord{Digest: prior.Digest}
+		}
+	}
+	sections := make([]authorSection, 0, len(groups))
+	for _, initial := range slices.SortedFunc(maps.Keys(groups), order.CompareString) {
+		authors := groups[initial]
+		slices.SortFunc(authors, func(a, b *authorEntry) int {
+			if n := order.CompareString(a.Name, b.Name); n != 0 {
+				return n
+			}
+			return strings.Compare(a.Path, b.Path)
+		})
+		sections = append(sections, authorSection{initial, authors})
+	}
+	var err error
+	next.Authors, err = c.html("authors.html", "authors", sections, c.old.Authors.Digest)
+	if err != nil {
+		return err
+	}
+	next.Index, err = c.html("index.html", "index", shelf{Books: books}, c.old.Index.Digest)
+	return err
+}
+
+func (c *catalog) renderAuthor(entry *authorEntry) (authorRecord, error) {
+	// Hash only metadata already in memory. An unchanged shelf needs one
+	// existence check and no HTML generation or reads of the books themselves.
+	h := sha256.New()
+	fmt.Fprintln(h, version, c.options.lang.text("es", "en"), entry.Name)
+	for _, b := range entry.Books {
+		fmt.Fprintln(h, b.Hash, b.Detail.Digest)
+	}
+	signature := fmt.Sprintf("%x", h.Sum(nil))
+	prior := c.old.AuthorPages[entry.Path]
+	if prior.Signature == signature && regular(c.root, entry.Path, -1) {
+		return prior, nil
+	}
+	page, err := c.html(entry.Path, "index", shelf{entry.Name, "../", entry.Books}, prior.Digest)
+	return authorRecord{Digest: page.Digest, Signature: signature}, err
+}

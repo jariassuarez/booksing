@@ -11,6 +11,14 @@ Download the [Windows executable](https://github.com/jariassuarez/booksing/relea
 3. Leave the reader option enabled to include EPUB text and comic pages. Click **Generar HTML** (Generate HTML) and follow progress in the window.
 4. Click **Abrir biblioteca** (Open library) to open `index.html` in your browser. **Ver informe** (View report) shows the outcome for each file.
 
+## Browse by author
+
+The library opens on **Todos los libros** (All books). Choose **Autores** (Authors) in the top toolbar for an alphabetical directory with book counts. Search for a name or jump to its initial. Select a name to show only that author's books, ordered by title. The search box and format filter still work within that selection. Choose **Todos los libros** to return to the whole collection.
+
+Names sort as displayed, using the language selected for the catalog. Each book appears under its indexed author credit. Missing names are grouped under **Autor desconocido** (Unknown author). For an existing library, run **Generar HTML** again with the same folders and settings to add the directory.
+
+## Storage and output
+
 For SMBv2 input, use a share that the operating system has already connected. On Windows choose a mapped drive or enter a UNC path such as `\\server\share\Books`. On Linux select the local mount point. Booksing accepts filesystem paths and leaves network credentials to the OS. A local output folder minimizes network traffic.
 
 Copy the entire output folder to move the readable library. Keep the original folder paths for subsequent updates. To build the executables from source, see [Contributing](CONTRIBUTING.md).
@@ -18,6 +26,7 @@ Copy the entire output folder to move the readable library. Keep the original fo
 | Output | Purpose |
 | --- | --- |
 | `index.html` | Search by title, author, series, publisher, ISBN or language. Filter by format. |
+| `authors.html` and `authors/` | Alphabetical author directory and a separate offline page per author. |
 | `pages/` | A detail page per unique book with a link to the original bytes. EPUBs include a plain-text reader, PDFs use the first page as a cover and open in the browser’s viewer and comics have page navigation. |
 | `books/` | Independent book copies and covers organized by author. |
 | `images/` | Local comic page images when included. |
@@ -49,7 +58,7 @@ For scripts, supply both folder paths. Running without arguments opens the deskt
 | Option | Behavior |
 | --- | --- |
 | `-lang es` or `-lang en` | Select Spanish (default) or English for the generated pages. This setting is independent of the language filter. |
-| `-audit` | Read-only check of indexed sources, managed copies, covers, reader images, book pages, index and report. Reports differences and exits nonzero when any are found. |
+| `-audit` | Read-only check of indexed sources, managed copies, covers, reader images, book pages, author directory, active author pages, index and report. Reports differences and exits nonzero when any are found. |
 | `-repair` | Explicitly check and regenerate outputs. Changed generated files are set aside under `preserved-*`. Book-specific repairs require a verified source. |
 | `-retry PATH` | Reprocess a known relative input path even when its size and timestamp match. Use the spelling shown in the report. |
 | `-readers=false` | Generate a lighter catalog with metadata and download links. Skip EPUB text and individual comic images. |

@@ -2,13 +2,13 @@
 
 ## Standalone HTML library
 
-Three single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 155H, Go 1.27.3 and four workers. Each sample used disposable copies of the 153 EPUB fixtures. Spanish reader pages were enabled and the OS page cache was left enabled. The harness verifies the manifest, book count, preview availability and a full digest audit after timing.
+Three single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 155H, Go 1.27.3 and four workers. Each sample used disposable copies of the 153 EPUB fixtures. Spanish reader pages and alphabetical author pages were enabled and the OS page cache was left enabled. The harness verifies the manifest, book count, author links, preview availability and a full digest audit after timing.
 
 | Scenario | Median | Observed range | Verified outcome |
 | --- | ---: | ---: | --- |
-| First generation | 927.14 ms | 918.99–948.15 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
-| Rerun with one added PDF | 121.57 ms | 115.25–121.67 ms | 153 inputs reused, 146 distinct books |
-| Unchanged rerun | 8.58 ms | 7.83–9.92 ms | 153 inputs reused |
+| First generation | 965.28 ms | 958.13–978.22 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
+| Rerun with one added PDF | 116.24 ms | 102.65–123.80 ms | 153 inputs reused, 146 distinct books |
+| Unchanged rerun | 11.01 ms | 10.16–11.40 ms | 153 inputs reused |
 
 The timer includes folder checks, manifest loading, file discovery, necessary copies, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 .` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 .` three times in separate processes. Large illustrated comics can require substantially more storage and processing time.
 

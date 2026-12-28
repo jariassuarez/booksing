@@ -1,0 +1,40 @@
+{{define "authors"}}{{template "head" (tr "Autores" "Authors")}}
+{{template "toolbar" "authors"}}
+<main class="directory">
+<h1>{{tr "Autores" "Authors"}}</h1>
+<div class="tools"><input type="search" id="query" placeholder="{{tr "Buscar por nombre de autor" "Search by author name"}}" aria-label="{{tr "Buscar autor" "Search authors"}}"></div>
+<nav class="alphabet" aria-label="{{tr "Ir a la letra" "Jump to letter"}}">
+{{range $i, $section := .}}<a href="#group-{{$i}}">{{$section.Initial}}</a>{{end}}
+</nav>
+{{range $i, $section := .}}
+<section id="group-{{$i}}">
+<h2>{{$section.Initial}}</h2>
+<ul>{{range $section.Authors}}
+<li><a href="{{.Path}}"><span>{{.Name}}</span><small>{{template "bookCount" (len .Books)}}</small></a></li>
+{{end}}</ul></section>
+{{end}}
+<p id="empty" role="status" {{if .}}hidden{{end}}>{{tr "No se encontraron autores." "No matching authors."}}</p></main>
+<script>
+const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+const groups = Array.from(document.querySelectorAll('.directory section'), section => ({
+  section, jump: document.querySelector('.alphabet a[href="#'+section.id+'"]'),
+  names: Array.from(section.querySelectorAll('li'), li => [li, fold(li.querySelector('span').textContent)])
+}))
+const query = document.getElementById('query')
+function search() {
+  const words = fold(query.value).split(/\s+/).filter(Boolean)
+  let total = 0
+  for (const {section, jump, names} of groups) {
+    let count = 0
+    for (const [li, name] of names) {
+      li.hidden = !words.every(word => name.includes(word))
+      if (!li.hidden) count++
+    }
+    section.hidden = jump.hidden = count === 0
+    total += count
+  }
+  document.getElementById('empty').hidden = total > 0
+}
+query.oninput = search
+search()
+</script></body></html>{{end}}

@@ -8,6 +8,7 @@ The default program opens a desktop window and generates an offline library. Ser
 - Two folder selections must be sufficient. With no service running, the output must contain a searchable index, a report and navigable book pages using local relative links.
 - A rerun with one additional file must reuse unchanged books. Progress and per-file outcomes must distinguish indexed, duplicate, excluded and rejected sources.
 - A read-only audit must detect missing pages, missing covers and changed bytes. Explicit repair must preserve changed output and leave sources intact.
+- Open on all books. The top toolbar must link to an alphabetical author directory. An author link must show only that author's titles, without duplicates. Verify Spanish collation, navigation, incremental changes, file preservation and repair in `TestAuthorDirectory` and `TestAuthorUpdatesAndRepair`.
 - Use page one as the PDF cover. Verify page selection by color, plus thumbnail migration, reuse and repair in `TestOfflineCatalog`, `TestExistingPDFCatalog` and `TestExistingPDFCheckpoint`.
 - Exercise all four formats and unsafe output paths in `TestOfflineCatalog` and `TestOfflineRefusesUnsafeOutput`.
 

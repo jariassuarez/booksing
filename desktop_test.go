@@ -59,12 +59,16 @@ func TestDesktop(t *testing.T) {
 		}
 	}
 	assertPage("index.html", "My library")
+	assertPage("index.html", `href="authors.html">Authors`)
+	assertPage("authors.html", "Sam Example")
 	d.toggle.Invoke()
 	runButton(d.start, true)
 	assertPage("index.html", "Mi biblioteca")
+	assertPage("authors.html", `aria-current="page">Autores`)
 	assertPage("report.html", "Indexado")
 	check(t, os.WriteFile(filepath.Join(input, "dos.pdf"), makePDF("Second"), 0444))
 	runButton(d.start, true)
+	assertPage("authors.html", "2 libros")
 	if !strings.Contains(d.status.Txt(), "Libros 2") || !strings.Contains(d.status.Txt(), "Reutilizados 1") {
 		t.Fatal(d.status.Txt())
 	}

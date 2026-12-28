@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 )
 
 const catalogManifest = ".booksing-catalog.json"
@@ -31,11 +31,12 @@ type catalogItem struct {
 }
 
 type catalogState struct {
-	Version        int
-	Source, Policy string
-	Files          map[string]receipt
-	Books          map[string]catalogItem
-	Index, Report  artifact
+	Version                int
+	Source, Policy         string
+	Files                  map[string]receipt
+	Books                  map[string]catalogItem
+	Index, Report, Authors artifact
+	AuthorPages            map[string]authorRecord `json:",omitempty"`
 }
 
 type catalog struct {
@@ -202,34 +203,24 @@ func (c *catalog) build(im *importer) error {
 		}
 		report = append(report, row)
 	}
-	books := make([]catalogItem, 0, len(next.Books))
-	for _, b := range next.Books {
-		books = append(books, b)
-	}
-	slices.SortFunc(books, func(a, b catalogItem) int {
-		if n := strings.Compare(a.Title, b.Title); n != 0 {
-			return n
-		}
-		return strings.Compare(a.Hash, b.Hash)
-	})
 	var err error
 	next.Report, err = c.html("report.html", "report", report, c.old.Report.Digest)
 	if err != nil {
 		return err
 	}
-	next.Index, err = c.html("index.html", "index", books, c.old.Index.Digest)
-	if err != nil {
+	if err := c.renderShelves(&next); err != nil {
 		return err
 	}
-	if cached != len(report) || len(report) != len(c.old.Files) || c.old.Policy != policy || next.Index != c.old.Index || next.Report != c.old.Report {
+	if cached != len(report) || len(report) != len(c.old.Files) || c.old.Policy != policy || next.Index != c.old.Index || next.Report != c.old.Report ||
+		next.Authors != c.old.Authors || !maps.Equal(next.AuthorPages, c.old.AuthorPages) {
 		if err := c.save(next); err != nil {
 			return err
 		}
 	}
 	if c.options.notify != nil {
-		c.options.update(progress{summary: fmt.Sprintf(c.options.lang.text("Libros %d · Archivos revisados %d · Reutilizados %d", "Books %d · Files checked %d · Reused %d"), len(books), len(report), cached)})
+		c.options.update(progress{summary: fmt.Sprintf(c.options.lang.text("Libros %d · Archivos revisados %d · Reutilizados %d", "Books %d · Files checked %d · Reused %d"), len(next.Books), len(report), cached)})
 	}
-	fmt.Fprintf(c.out, "%d books • %d files checked • %d reused. See report.html for individual results.\n", len(books), len(report), cached)
+	fmt.Fprintf(c.out, "%d books • %d files checked • %d reused. See report.html for individual results.\n", len(next.Books), len(report), cached)
 	return nil
 }
 
@@ -316,6 +307,14 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 	}
 	check(c.old.Index, "")
 	check(c.old.Report, "")
+	if c.old.Authors.Path != "" {
+		check(c.old.Authors, "")
+	}
+	for path, page := range c.old.AuthorPages {
+		if page.Signature != "" {
+			check(artifact{path, page.Digest}, "")
+		}
+	}
 	for hash, item := range c.old.Books {
 		check(artifact{item.Path, hash}, hash)
 		check(item.Detail, hash)

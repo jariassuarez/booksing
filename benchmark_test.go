@@ -201,7 +201,13 @@ func BenchmarkCatalog(b *testing.B) {
 				if scenario != "First" && !strings.Contains(log.String(), "153 reused") {
 					b.Fatal("unexpected reprocessing")
 				}
+				if state.Authors.Path != "authors.html" {
+					b.Fatal("missing author directory")
+				}
 				for _, item := range state.Books {
+					if state.AuthorPages[authorPath(item.Author)].Signature == "" {
+						b.Fatal("missing shelf for", item.Author)
+					}
 					if item.Note != "" {
 						b.Fatal(item.Note)
 					}

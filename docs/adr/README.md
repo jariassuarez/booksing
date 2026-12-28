@@ -43,3 +43,9 @@ The embedded UI and the API share an origin. Generated assets must exist at Go b
 The default Windows and Linux launch opens a Tk window. The desktop and automation entry points supply the same generation options and use the same manifest. A bounded progress channel passes the latest update to the UI thread. File processing runs in the background. The selected display language also controls the HTML templates.
 
 Tk increases executable size. The desktop works locally without starting a web service, and scripted builds can run without a display. The Windows build uses the GUI subsystem. Linux requires X11 or XWayland.
+
+## ADR 007 · Generate static author pages from catalog metadata
+
+A directory page and one page per author use relative links so the whole library stays portable. Both book grids use the same template. The selected catalog language controls sorting. A digest of the normalized credit names each page, keeping filenames stable when titles change and avoiding filename restrictions.
+
+Each distinct author adds a file. The generator skips unchanged author pages using their recorded membership and page metadata. It builds the directory from the deduplicated book list and leaves former output files in place when an author disappears.
