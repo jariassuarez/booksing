@@ -1,3 +1,8 @@
+{{define "matching"}}<div class="matching">
+<label><input type="checkbox" id="sensitive">{{tr "Distinguir mayúsculas y acentos" "Match case and accents"}}</label>
+<label><input type="checkbox" id="whole">{{tr "Palabras completas" "Whole words"}}</label>
+</div>{{end}}
+
 {{define "folderLabel"}}<div>
 {{if and .Path .Children}}<button type="button" aria-expanded="true"></button>{{end}}
 <label title="{{if eq .Path "."}}{{.Name}}{{else}}{{.Path}}{{end}}"><input type="radio" name="folder" value="{{.Path}}"><span>{{.Name}}</span> <small>{{.Count}}</small></label>
@@ -22,10 +27,10 @@
 </fieldset>
 <div class="filter-fields">
 {{if ne .Mode "author"}}<div><label for="author">{{tr "Autor" "Author"}}</label><select id="author" name="author"><option value="">{{tr "Todos los autores" "All authors"}}</option></select></div>{{end}}
-{{if eq .Mode "pdf"}}
+<div><label for="format">{{tr "Formato" "Format"}}</label><select id="format" name="f"><option value="">{{tr "Todos los formatos" "All formats"}}</option></select></div>
+{{if eq .Mode "text"}}
 <label class="exact"><input type="checkbox" id="exact">{{tr "Frase exacta" "Exact phrase"}}</label>
 {{else}}
-<div><label for="format">{{tr "Formato" "Format"}}</label><select id="format" name="f"><option value="">{{tr "Todos los formatos" "All formats"}}</option></select></div>
 <div><label for="language">{{tr "Idioma" "Language"}}</label><select id="language" name="language"><option value="">{{tr "Todos los idiomas" "All languages"}}</option></select></div>
 <div><label for="publisher">{{tr "Editorial" "Publisher"}}</label><select id="publisher" name="publisher"><option value="">{{tr "Todas las editoriales" "All publishers"}}</option></select></div>
 <div><label for="series">{{tr "Serie" "Series"}}</label><select id="series" name="series"><option value="">{{tr "Todas las series" "All series"}}</option></select></div>

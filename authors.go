@@ -18,7 +18,7 @@ import (
 type shelf struct {
 	Name, Prefix string
 	Books        []*catalogItem
-	PDFSearch    bool
+	TextSearch   bool
 	Options      filterOptions
 }
 
@@ -171,11 +171,11 @@ func (c *catalog) renderShelves(next *catalogState) error {
 	if err != nil {
 		return err
 	}
-	search, err := c.renderPDFSearch(books, next, folderOrder)
+	search, err := c.renderTextSearch(books, next, folderOrder)
 	if err != nil {
 		return err
 	}
-	next.Index, err = c.html("index.html", "index", shelf{Books: books, PDFSearch: search, Options: options}, c.old.Index.Digest)
+	next.Index, err = c.html("index.html", "index", shelf{Books: books, TextSearch: search, Options: options}, c.old.Index.Digest)
 	return err
 }
 

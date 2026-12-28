@@ -106,6 +106,11 @@ func (c *catalog) renderItem(res *catalogJob, im *importer) (catalogItem, error)
 			}
 		}
 	}
+	if officeFormat(item.Format) {
+		if err := c.renderOffice(&item, res.outcome, im); err != nil {
+			return item, err
+		}
+	}
 	var text string
 	if c.options.readers && (item.Format == "epub" || item.Format == "cbz" || item.Format == "cbr") {
 		file, err := im.inbox.Open(res.path)

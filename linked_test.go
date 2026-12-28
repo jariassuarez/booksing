@@ -62,7 +62,7 @@ func checkCompactOutput(t testing.TB, output string, readers bool) {
 			t.Errorf("unexpected copy directory %s", path)
 		case readers && strings.HasPrefix(path, "images/"):
 		case path == "assets/catalog.css", path == "assets/booksing.js":
-		case strings.HasPrefix(path, "pdf-text/") && filepath.Ext(path) == ".js":
+		case (strings.HasPrefix(path, "pdf-text/") || strings.HasPrefix(path, "office-text/")) && filepath.Ext(path) == ".js":
 		case d.IsDir(), path == catalogManifest, filepath.Ext(path) == ".html":
 		case strings.HasPrefix(path, "covers/") && filepath.Ext(path) == ".jpg":
 			cfg, err := jpeg.DecodeConfig(bytes.NewReader(readFile(t, filepath.Join(output, path))))

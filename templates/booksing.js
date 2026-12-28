@@ -4,6 +4,38 @@ const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowe
 const tr = (es, en) => document.documentElement.lang === 'es' ? es : en
 const collator = new Intl.Collator(document.documentElement.lang, {sensitivity:'accent',numeric:true})
 
+// Keep matching rules identical on the shelf, directories and text results.
+// Canonically equivalent accents match even in case-sensitive searches.
+const sensitive = byID('sensitive'), whole = byID('whole')
+function matchOptions(changed) {
+  for (const box of [sensitive,whole]) {
+    box.checked = state.get(box.id) === '1'
+    box.onchange = changed
+  }
+}
+function saveMatchOptions(params) {
+  for (const box of [sensitive,whole]) if (box.checked) params.set(box.id,'1')
+}
+const searchKey = text => sensitive.checked ? text.normalize('NFC') : fold(text)
+const searchWords = text => searchKey(text).split(/\s+/).filter(Boolean)
+const wordChar = /[\p{L}\p{N}\p{M}]/u
+function position(text, term, boundary = whole.checked) {
+  if (!boundary) return text.indexOf(term)
+  for (let pos = text.indexOf(term); pos >= 0; pos = text.indexOf(term, pos+1)) {
+    if (wordChar.test(term[0]) && wordChar.test(text[pos-1] || '')) continue
+    if (wordChar.test(term.at(-1)) && wordChar.test(text[pos+term.length] || '')) continue
+    return pos
+  }
+  return -1
+}
+function searchable(text) {
+  const accurate = text.normalize('NFC'), simple = fold(accurate)
+  return words => {
+    const key = sensitive.checked ? accurate : simple
+    return words.every(term => position(key,term) >= 0)
+  }
+}
+
 // On a slow web server, pending thumbnails can occupy every connection
 // and block navigation. Only start two nearby covers at once. Local files
 // can use the browser's native lazy loader without a network queue.
@@ -123,10 +155,11 @@ function bookFilters(nodes, changed) {
     const paths = Array.isArray(d.folders) ? d.folders : JSON.parse(d.folders)
     const values = {folder:folderPaths(paths), author:[d.author], f:[d.kind?.toUpperCase()],
       language:[d.language], publisher:[d.publisher], series:[d.series]}
-    const key = fold([d.key || node.title, d.isbn, d.author, d.kind, d.language, d.publisher, d.series, ...paths].join(' '))
-    return {node, values, key}
+    const matches = searchable([d.key || node.title, d.isbn, d.author, d.kind, d.language, d.publisher, d.series, ...paths].join(' '))
+    return {node, values, matches}
   })
 
+  matchOptions(changed)
   const resetFolder = folderTree(changed)
   const fields = Array.from(document.querySelectorAll('#options select[name]'), select => {
     const name = select.name
@@ -177,11 +210,13 @@ function bookFilters(nodes, changed) {
     }
     if (sort) sort.value = ''
     if (exact) exact.checked = false
+    sensitive.checked = whole.checked = false
     byID('query').value = ''
     changed()
   }
   return function filter(words = []) {
     const params = new URLSearchParams()
+    saveMatchOptions(params)
     const active = [byID('folder').querySelector(':checked'), ...fields].filter(field => field.value)
     const labels = []
     for (const select of active) {
@@ -197,8 +232,8 @@ function bookFilters(nodes, changed) {
       labels.push(exact.labels[0].textContent)
     }
     byID('selection').textContent = labels.join(' · ')
-    const found = records.filter(({values,key}) => active.every(s => values[s.name].includes(s.value)) &&
-      words.every(word => key.includes(word))).map(record => record.node)
+    const found = records.filter(({values,matches}) => active.every(s => values[s.name].includes(s.value)) &&
+      matches(words)).map(record => record.node)
     return {found, params}
   }
 }
@@ -257,7 +292,7 @@ function initShelf() {
   let page = Math.max(0, Math.floor(Number(state.get('p')) || 0))
   function refresh() { page = 0; show() }
   function show() {
-    const words = fold(query.value).split(/\s+/).filter(Boolean)
+    const words = searchWords(query.value)
     const {found, params} = filter(words)
     switch (sort.value) {
       case 'reverse': found.reverse(); break
@@ -276,7 +311,9 @@ function initShelf() {
     const link = byID('pdf-link')
     if (link) {
       const pdf = new URLSearchParams()
-      for (const key of ['folder','author']) if (params.has(key)) pdf.set(key,params.get(key))
+      for (const key of ['folder','author','sensitive','whole']) if (params.has(key)) pdf.set(key,params.get(key))
+      if (['PDF','DOCX','XLS','XLSX','XLSM'].includes(params.get('f'))) pdf.set('f',params.get('f'))
+      if (query.value.trim()) pdf.set('q',query.value.trim())
       link.hash = pdf.toString()
     }
     if (query.value) params.set('q',query.value)
@@ -309,3 +346,105 @@ function initComic() {
 
 if (byID('shelf')) initShelf()
 if (document.querySelector('.comic')) initComic()
+
+// A sibling script works with file: URLs. Gzip data stays out of the shelf
+// and is loaded only during a search or when the reader is opened.
+async function readTextIndex(path) {
+  const script = document.createElement('script')
+  try {
+    await new Promise((resolve, reject) => {
+      script.onload = resolve
+      script.onerror = reject
+      script.src = path
+      document.head.append(script)
+    })
+    const binary = atob(script.pdfData)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i)
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+    return (await new Response(stream).text()).split('\n')
+  } finally {
+    script.remove()
+  }
+}
+
+function textEntry(kind, line, index) {
+  if (kind === 'pdf') return {label:tr('Página ','Page ') + (index+1), text:line}
+  const [first, second, third] = line.split('\t')
+  if (kind === 'docx') return {label:tr('Párrafo ','Paragraph ') + first, text:second}
+  return {label:first + ' · ' + second, sheet:first, cell:second, text:third}
+}
+
+function initOfficeReader(reader) {
+  const prev = byID('prev'), next = byID('next'), status = byID('number')
+  const entries = byID('entries'), sheet = byID('sheet')
+  const pageSize = 100
+  let loading, lines, pageStart, pageEnd
+  const sections = []
+  function show(index, highlight) {
+    const section = sections.find(s => index >= s.start && index < s.end)
+    if (sheet) sheet.value = String(section.start)
+    pageStart = section.start + Math.floor((index-section.start)/pageSize)*pageSize
+    pageEnd = Math.min(pageStart+pageSize, section.end)
+    prev.disabled = pageStart === 0
+    next.disabled = pageEnd === lines.length
+    status.textContent = (pageStart-section.start+1)+'–'+(pageEnd-section.start)+tr(' de ',' of ')+(section.end-section.start)
+    entries.replaceChildren()
+    let focus
+    for (let i = pageStart; i < pageEnd; i++) {
+      const row = textEntry(reader.dataset.kind, lines[i], i)
+      const block = document.createElement('div')
+      const label = document.createElement('small'), text = document.createElement('p')
+      label.textContent = row.cell || row.label
+      text.textContent = row.text
+      block.append(label,text)
+      if (i === index && highlight) {
+        block.className = 'selected-entry'
+        focus = block
+      }
+      entries.append(block)
+    }
+    if (focus) focus.scrollIntoView({block:'center'})
+    else reader.scrollIntoView()
+  }
+  async function open() {
+    const target = new URLSearchParams(location.hash.slice(1)).get('item')
+    if (location.hash !== '#read' && !target) return
+    reader.hidden = false
+    if (!lines) {
+      try {
+        loading ||= readTextIndex(reader.dataset.index)
+        lines = await loading
+      } catch {
+        loading = null
+        status.textContent = tr('No se pudo leer el texto. Abre el original.', 'Could not load text. Open the original.')
+        reader.scrollIntoView()
+        return
+      }
+      if (!sections.length) {
+        if (sheet) {
+          let current
+          for (let i = 0; i < lines.length; i++) {
+            const name = lines[i].slice(0,lines[i].indexOf('\t'))
+            if (current?.name !== name) {
+              current = {name, start:i, end:i}
+              sections.push(current)
+              sheet.add(new Option(name, String(i)))
+            }
+            current.end++
+          }
+          sheet.onchange = () => show(Number(sheet.value), false)
+        } else sections.push({start:0, end:lines.length})
+        prev.onclick = () => show(pageStart-1, false)
+        next.onclick = () => show(pageEnd, false)
+      }
+    }
+    const index = Number(target)-1
+    const valid = Number.isInteger(index) && index >= 0 && index < lines.length
+    show(valid ? index : 0, valid)
+  }
+  window.addEventListener('hashchange', open)
+  open()
+}
+
+if (document.querySelector('.office-reader')) initOfficeReader(byID('read'))

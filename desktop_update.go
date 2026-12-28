@@ -27,16 +27,8 @@ type releaseCheck struct {
 	err    error
 }
 
-func updatePreference() (string, error) {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "Booksing", "check-for-updates"), nil
-}
-
 func updatesEnabled() bool {
-	path, err := updatePreference()
+	path, err := desktopPreference("check-for-updates")
 	if err != nil {
 		return false
 	}
@@ -47,7 +39,7 @@ func updatesEnabled() bool {
 // An empty marker in the user's configuration directory represents opt-in.
 // No preference or network request is needed for a default offline launch.
 func saveUpdatePreference(enabled bool) error {
-	path, err := updatePreference()
+	path, err := desktopPreference("check-for-updates")
 	if err != nil {
 		return err
 	}
@@ -183,6 +175,7 @@ func (d *desktop) pollUpdate() {
 		}
 		return
 	}
+	d.rememberFolders()
 	d.busy(true)
 	d.bar.Configure(tk.Mode("indeterminate"))
 	d.bar.Start()

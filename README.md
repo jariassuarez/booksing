@@ -9,8 +9,10 @@ Download the [Windows executable](https://github.com/jariassuarez/booksing/relea
 1. Choose **Carpeta de entrada** (Input folder) and select the folder containing your books. Booksing scans every level of subfolders and skips symbolic links.
 2. Choose **Carpeta de salida** (Output folder). Use a new or empty folder on the first run. Neither folder may contain the other.
 3. Open **Opciones** (Options) to customize the export. **Nombre de la biblioteca** (Library name) sets the header and browser tab title. Leave it blank to keep the saved name or use Booksing for a new library.
-4. **Index PDF text** is on by default. Local OCR and **Save EPUB text and comic pages** are off by default. Saving comic images can use substantial disk space. Click **Generar HTML** (Generate HTML).
+4. Booksing automatically indexes text in PDF, Word and Excel files. **Keep the output private.** Local OCR and **Save EPUB text and comic pages** are off by default. Saving comic images can use substantial disk space. Click **Generar HTML** (Generate HTML).
 5. Click **Abrir biblioteca** (Open library) to open `index.html` in your browser. **Ver informe** (View report) shows the outcome for each file.
+
+Booksing restores the last input and output folders when you reopen the app. Each dropdown keeps the ten most recent paths for that field. You can also type a path or browse for a new one. The lists are saved locally in `Booksing/folders.json` under your user configuration directory. To clear the history, close Booksing and remove that file.
 
 **Upgrading an existing library?** Choose a new, empty output folder for the smallest export. Reusing an old folder updates the links in place and leaves previous copies and extracted images on disk. Check that the new links work and that your originals are backed up before removing any older output yourself.
 
@@ -24,7 +26,9 @@ If a newer version is available, choose **Yes** to download and install it. Book
 
 Add `.docx`, `.xlsx`, `.xlsm` and Excel 97–2003 `.xls` files to any input folder. Booksing reads available properties such as title and author, uses the filename when the title is missing and skips Office lock files beginning with `~$`. Choose **Options → Format** to narrow the shelf to one file type. Use **Open original** to view the document or workbook in a compatible app.
 
-Booksing catalogs metadata only for these formats. It does not index paragraphs or spreadsheet cells, calculate formulas, run macros or require Office. Page counts and thumbnails appear when supported by the file. The PDF text and OCR controls apply only to PDFs.
+Choose **Read here** to read the document text or browse nonempty cells by worksheet. Word paragraphs include text in tables. Excel results show the sheet and cell address, for example `Orders · D432`. Booksing reads saved values, including available cached formula results. Number and date formats can differ from Excel. Booksing never calculates formulas or runs macros and does not require Office. Use **Open original** for the full layout.
+
+For an existing library, generate the HTML again with the same folders. Check the report for the number of indexed paragraphs or cells and any incomplete documents.
 
 ## Browse by folder and filter books
 
@@ -42,15 +46,19 @@ The library opens on **Todos los libros** (All books). Choose **Autores** (Autho
 
 Names sort as displayed, using the language selected for the catalog. Each book appears under its indexed author credit. Missing names are grouped under **Autor desconocido** (Unknown author). For an existing library, run **Generar HTML** again with the same folders and settings to add the directory.
 
-## Search inside PDFs
+## Search inside PDFs, Word documents and Excel workbooks
 
-Keep **Indexar texto de los PDF** (Index PDF text) enabled and generate the catalog. Open **Buscar en PDF** (Search PDFs) beside the search box. Your folder and author selections carry over. Use **Options** to change them or enable **Frase exacta** (Exact phrase). Type words to find pages containing all of them, or try `«renovación automática»` for consecutive words. Searches ignore case and accents. Click a result to open the original at that page in a browser with PDF page navigation support.
+Enter a query on the shelf to search titles and other metadata. Choose **Buscar en archivos** (Search contents) to search inside files. Your query, matching preferences, author, folder and supported format carry over. A result opens the matching PDF page in a compatible browser or highlights the paragraph or cell in the offline reader.
+
+- By default, `cafe` matches `Café`, `café` and `Cafe`. Select **Match case and accents** to distinguish them on the shelf and in document text.
+- Enable **Whole words** to keep `book` from matching `bookshelf`.
+- In **Search contents**, words must occur together on a single page, in one paragraph or in one cell. Choose **Options → Exact phrase** or use quotes such as `«renovación automática»` to require consecutive words.
 
 **OCR is off each time you start Booksing.** To include scans, install Tesseract with Spanish (`spa`) or English (`eng`) language data, or both. Booksing looks for `tesseract` on your `PATH` and also checks `%ProgramFiles%\Tesseract-OCR` on Windows. On Ubuntu, install `tesseract-ocr`, `tesseract-ocr-spa` and `tesseract-ocr-eng`. Regular PDF text indexing works without Tesseract.
 
-Select **Options → Local OCR for scanned PDFs** in the desktop app and generate again. Recognition runs offline on pages without embedded text. Booksing indexes the recognized text and discards the page images. Processing can take time and may miss words or accents. Check the report for searchable page counts. Turning off PDF indexing clears the OCR checkbox.
+Select **Options → Local OCR for scanned PDFs** in the desktop app and generate again. Recognition runs offline on pages without embedded text. Booksing indexes the recognized text and discards the page images. Processing can take time and may miss words or accents. Check the report for searchable page counts.
 
-Search works from disk in a modern browser with gzip decompression support. **The compressed index contains readable document text.** Keep it private. To exclude PDF text, turn off indexing and choose a new output folder. Regenerating leaves unused indexes on disk.
+Search works from disk in a modern browser with gzip decompression support. **Compressed indexes contain readable document text, including values from hidden worksheets.** Keep the catalog private. Regenerating leaves unused indexes on disk. To limit an export to selected documents, use a separate input folder with only those files and a new output folder.
 
 ## Storage and output
 
@@ -66,7 +74,7 @@ When browsing on a phone, keep the generated pages and subfolders together. A vi
 | `folders.html` | Expandable source folders with book links, branch counts and search. |
 | `authors.html` and `authors/` | Alphabetical author directory and a separate offline page per author. |
 | `pages/` | One detail page per unique book with a link to the original file. Optional EPUB text appears here. |
-| `pdf-search.html` and `pdf-text/` | Offline PDF search and compressed per-document text indexes with page boundaries. |
+| `pdf-search.html`, `pdf-text/` and `office-text/` | Offline search and compressed text indexes with page, paragraph or cell locations. The Office reader uses the same indexes. |
 | `assets/` | Shared `catalog.css` and `booksing.js` files for the offline pages. Keep these beside the catalog. |
 | `covers/` | Small JPEG thumbnails, including the first page of each readable PDF. |
 | `images/` | Individual comic images only when you enable the reader option. |
@@ -87,7 +95,7 @@ Under **Options**, use **Comprobar integridad** (Check integrity) to verify file
 
 ## Optional automation
 
-For scripts, supply both folder paths. Running without arguments opens the desktop window. The following examples use a Go build named `booksing`.
+For scripts, supply both folder paths. Remove the former `-pdf-text` flag from scripts. PDF, Word and Excel text indexing runs automatically. Running without arguments opens the desktop window. The following examples use a Go build named `booksing`.
 
 ```sh
 ./booksing -input ./my-books -output ./library -name "Family library"
@@ -104,8 +112,7 @@ For scripts, supply both folder paths. Running without arguments opens the deskt
 | `-repair` | Explicitly check and regenerate outputs. Changed generated files are set aside under `preserved-*`. Book-specific repairs require a verified source. |
 | `-retry PATH` | Reprocess a known relative input path even when its size and timestamp match. Use the spelling shown in the report. |
 | `-readers` | Include EPUB text and individual comic images. Off by default. |
-| `-pdf-text=false` | Skip PDF text indexing and omit the PDF search link. |
-| `-ocr` | Use locally installed Tesseract for PDF pages without embedded text. Requires PDF text indexing. |
+| `-ocr` | Use locally installed Tesseract for PDF pages without embedded text. |
 | `-languages en,nl` | Limit results to matching metadata languages. By default all languages are included. |
 | `-max-size BYTES` | Skip larger files. The default is unlimited. |
 | `-workers N` | Choose 1–64 workers. Automatic mode uses up to 8. |

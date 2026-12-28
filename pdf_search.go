@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/base64"
-	"errors"
 	"html/template"
 	"io"
 	"path/filepath"
@@ -15,12 +14,6 @@ import (
 )
 
 func (c *catalog) preparePDFSearch() error {
-	if c.options.noPDFText {
-		if c.options.ocr {
-			return errors.New("-ocr requires -pdf-text")
-		}
-		return nil
-	}
 	c.pdfMode = "text"
 	if c.options.ocr {
 		ocr, languages, err := localOCR(c.options.lang)
@@ -41,37 +34,24 @@ func (c *catalog) renderPDF(item *catalogItem, res outcome, im *importer) error 
 			return nil
 		}
 	}
-	var pages []string
-	var textErr error
-	if !res.cached || c.pdfMode != "" {
-		file, err := im.inbox.Open(res.path)
+	file, err := im.inbox.Open(res.path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	cover, pages, textErr := pdfcover.Extract(file, item.Size, !res.cached, item.Pages, c.ocr)
+	if err := im.verifySource(res.source, file); err != nil {
+		return err
+	}
+	if len(cover) > 0 {
+		a, err := c.write("covers/"+item.Hash+"-p.jpg", cover, "")
 		if err != nil {
 			return err
 		}
-		defer file.Close()
-		count := 0
-		if c.pdfMode != "" {
-			count = item.Pages
-		}
-		var cover []byte
-		cover, pages, textErr = pdfcover.Extract(file, item.Size, !res.cached, count, c.ocr)
-		if err := im.verifySource(res.source, file); err != nil {
-			return err
-		}
-		if len(cover) > 0 {
-			// A distinct path keeps thumbnails from previous encoders intact.
-			a, err := c.write("covers/"+item.Hash+"-p.jpg", cover, "")
-			if err != nil {
-				return err
-			}
-			item.HasCover, item.CoverPath, item.CoverDigest = true, a.Path, a.Digest
-		}
+		item.HasCover, item.CoverPath, item.CoverDigest = true, a.Path, a.Digest
 	}
 	if !item.HasCover {
 		item.Note = c.options.lang.text("No se pudo generar la portada. Puedes abrir el PDF.", "Cover unavailable. You can still open the PDF.")
-	}
-	if c.pdfMode == "" {
-		return nil
 	}
 	for _, page := range pages {
 		if page != "" {
@@ -86,7 +66,7 @@ func (c *catalog) renderPDF(item *catalogItem, res outcome, im *importer) error 
 	if item.IndexedPages == 0 {
 		return nil
 	}
-	data, err := encodePages(pages)
+	data, err := encodeLines(pages)
 	if err != nil {
 		return err
 	}
@@ -101,20 +81,21 @@ func (c *catalog) renderPDF(item *catalogItem, res outcome, im *importer) error 
 }
 
 // Local HTML can load sibling scripts directly from file URLs. Only base64
-// enters the script, never PDF content or filenames. Each normalized line
-// represents one physical page, including empty pages.
-func encodePages(pages []string) ([]byte, error) {
+// enters the script. Keep the original pdfData field so existing PDF
+// indexes remain reusable. Each line is a physical PDF page (including
+// blanks), a Word paragraph or a spreadsheet cell with its location.
+func encodeLines(lines []string) ([]byte, error) {
 	var buf bytes.Buffer
 	buf.WriteString(`document.currentScript.pdfData="`)
 	encoded := base64.NewEncoder(base64.StdEncoding, &buf)
 	compressed := gzip.NewWriter(encoded)
-	for i, page := range pages {
+	for i, line := range lines {
 		if i != 0 {
 			if _, err := compressed.Write([]byte{'\n'}); err != nil {
 				return nil, err
 			}
 		}
-		if _, err := io.WriteString(compressed, page); err != nil {
+		if _, err := io.WriteString(compressed, line); err != nil {
 			return nil, err
 		}
 	}
@@ -128,41 +109,45 @@ func encodePages(pages []string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-type pdfSource struct {
+type textSource struct {
 	*catalogItem
 	Original template.URL
+	Index    string
 }
 
-type pdfDirectory struct {
-	Documents                  []pdfSource
+type textDirectory struct {
+	Documents                  []textSource
 	Total, IndexedPages, Pages int
 	OCR                        bool
 	Options                    filterOptions
 }
 
-func (c *catalog) renderPDFSearch(books []*catalogItem, next *catalogState, order *collate.Collator) (bool, error) {
-	directory := pdfDirectory{OCR: c.ocr != nil}
+func (c *catalog) renderTextSearch(books []*catalogItem, next *catalogState, order *collate.Collator) (bool, error) {
+	directory := textDirectory{OCR: c.ocr != nil}
 	for _, item := range books {
-		if c.pdfMode == "" || item.Format != "pdf" {
+		if item.Format == "pdf" {
+			directory.Pages += item.Pages
+			directory.IndexedPages += item.IndexedPages
+		} else if !officeFormat(item.Format) {
 			continue
 		}
 		directory.Total++
-		directory.Pages += item.Pages
-		if item.PDFText != nil {
-			directory.IndexedPages += item.IndexedPages
-			directory.Documents = append(directory.Documents, pdfSource{
-				catalogItem: item,
-				Original:    originalURL(filepath.Join(next.Source, item.Path)),
-			})
+		if index := item.textIndex(); index != nil {
+			var link template.URL
+			if item.Format == "pdf" {
+				link = originalURL(filepath.Join(next.Source, item.Path))
+			}
+			directory.Documents = append(directory.Documents, textSource{item, link, index.Path})
 		}
 	}
-	if directory.Total == 0 && c.old.PDFSearch.Path == "" {
+	if directory.Total == 0 && c.old.TextSearch.Path == "" {
 		return false, nil
 	}
 	if len(directory.Documents) > 0 {
-		directory.Options = c.options.lang.filters("pdf", books, order)
+		directory.Options = c.options.lang.filters("text", books, order)
 	}
+	// Preserve bookmarked URLs and the manifest key of existing catalogs.
 	var err error
-	next.PDFSearch, err = c.html("pdf-search.html", "pdfSearch", directory, c.old.PDFSearch.Digest)
+	next.TextSearch, err = c.html("pdf-search.html", "textSearch", directory, c.old.TextSearch.Digest)
 	return directory.Total > 0, err
 }

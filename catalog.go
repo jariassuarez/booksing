@@ -31,10 +31,11 @@ type catalogItem struct {
 	Folders      []string
 	Detail       artifact
 	CoverDigest  string
-	Images       []artifact `json:",omitempty"`
-	Note         string     `json:",omitempty"`
-	PDFText      *artifact  `json:",omitempty"`
-	IndexedPages int        `json:",omitempty"`
+	Images       []artifact   `json:",omitempty"`
+	Note         string       `json:",omitempty"`
+	PDFText      *artifact    `json:",omitempty"`
+	IndexedPages int          `json:",omitempty"`
+	Office       *officeIndex `json:",omitempty"`
 }
 
 // A single item may be present in several source folders. Keep the primary
@@ -49,7 +50,7 @@ type catalogState struct {
 	Source, Policy         string
 	LibraryName            string
 	PDFMode                string
-	PDFSearch              artifact
+	TextSearch             artifact `json:"PDFSearch"`
 	Files                  map[string]receipt
 	Books                  map[string]catalogItem
 	Index, Report, Authors artifact
@@ -170,8 +171,10 @@ func (c *catalog) build(im *importer) error {
 				valid, checked := present[rec.Hash]
 				if !checked {
 					item, ok := c.old.Books[rec.Hash]
+					index := item.textIndex()
 					valid = ok && regular(c.root, item.Detail.Path, -1) &&
-						(item.PDFText == nil || regular(c.root, item.PDFText.Path, -1)) &&
+						(!officeFormat(item.Format) || item.Office != nil) &&
+						(index == nil || regular(c.root, index.Path, -1)) &&
 						(!item.HasCover || regular(c.root, item.CoverPath, -1))
 					present[rec.Hash] = valid
 				}
@@ -273,10 +276,7 @@ func (c *catalog) build(im *importer) error {
 		default:
 			primary[rec.Hash] = true
 			item := next.Books[rec.Hash]
-			row.Status, row.Reason = c.options.lang.text("Indexado", "Indexed"), item.Note
-			if item.Format == "pdf" && c.pdfMode != "" {
-				row.Reason += fmt.Sprintf(c.options.lang.text(" Páginas con texto para buscar %d/%d.", " Searchable pages %d/%d."), item.IndexedPages, item.Pages)
-			}
+			row.Status, row.Reason = c.options.lang.text("Indexado", "Indexed"), c.options.lang.textReport(item)
 		}
 		report = append(report, row)
 	}
@@ -289,7 +289,7 @@ func (c *catalog) build(im *importer) error {
 		return err
 	}
 	if c.old.Version != next.Version || c.old.LibraryName != next.LibraryName || c.old.Policy != policy || !slices.Equal(c.old.Assets, next.Assets) ||
-		c.old.PDFMode != next.PDFMode || c.old.PDFSearch != next.PDFSearch || c.old.FolderDirectory != next.FolderDirectory ||
+		c.old.PDFMode != next.PDFMode || c.old.TextSearch != next.TextSearch || c.old.FolderDirectory != next.FolderDirectory ||
 		len(jobs) != 0 || cached != len(report) || len(report) != len(c.old.Files) || next.Index != c.old.Index ||
 		next.Report != c.old.Report || next.Authors != c.old.Authors || !maps.Equal(next.AuthorPages, c.old.AuthorPages) {
 		if err := c.save(next); err != nil {
@@ -394,8 +394,8 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 	for _, asset := range c.old.Assets {
 		check(asset, "")
 	}
-	if c.old.PDFSearch.Path != "" {
-		check(c.old.PDFSearch, "")
+	if c.old.TextSearch.Path != "" {
+		check(c.old.TextSearch, "")
 	}
 	if c.old.Authors.Path != "" {
 		check(c.old.Authors, "")
@@ -410,8 +410,8 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 	}
 	for hash, item := range c.old.Books {
 		check(item.Detail, hash)
-		if item.PDFText != nil {
-			check(*item.PDFText, hash)
+		if index := item.textIndex(); index != nil {
+			check(*index, hash)
 		}
 		if item.CoverPath != "" {
 			check(artifact{item.CoverPath, item.CoverDigest}, hash)

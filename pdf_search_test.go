@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/draw"
@@ -26,7 +27,12 @@ func readPDFIndex(t testing.TB, output string, item catalogItem) []string {
 	if item.PDFText == nil {
 		t.Fatal("missing PDF index", item.Note)
 	}
-	script := string(readFile(t, filepath.Join(output, item.PDFText.Path)))
+	return readTextLines(t, output, *item.PDFText)
+}
+
+func readTextLines(t testing.TB, output string, index artifact) []string {
+	t.Helper()
+	script := string(readFile(t, filepath.Join(output, index.Path)))
 	encoded, ok := strings.CutPrefix(script, `document.currentScript.pdfData="`)
 	if !ok || !strings.HasSuffix(encoded, `"`) {
 		t.Fatal("invalid index")
@@ -62,7 +68,7 @@ func TestPDFSearch(t *testing.T) {
 	}
 	read := func(path string) string { return string(readFile(t, filepath.Join(output, path))) }
 	search := read("pdf-search.html")
-	if strings.Count(search, "data-index=") != 1 || !strings.Contains(search, "<title>Buscar en PDF · Archivo</title>") ||
+	if strings.Count(search, "data-index=") != 1 || !strings.Contains(search, "<title>Buscar en archivos · Archivo</title>") ||
 		!strings.Contains(search, "#page=") || !strings.Contains(read("index.html"), `href="pdf-search.html"`) {
 		t.Fatal("missing PDF search link, unique results, page links or custom title")
 	}
@@ -90,14 +96,18 @@ func TestPDFSearch(t *testing.T) {
 	}
 	opt.audit, opt.repair = true, false
 	run()
-	opt.audit, opt.noPDFText = false, true
-	if run().PDFText != nil || strings.Contains(read("index.html"), "pdf-search.html") {
-		t.Fatal("disabled search is still linked")
-	}
-	opt.noPDFText = false
+	// An existing catalog may have been generated without PDF indexing.
+	opt.audit = false
+	state := readCatalog(t, output)
+	state.PDFMode = ""
+	item.PDFText, item.IndexedPages = nil, 0
+	state.Books[item.Hash] = item
+	raw, err := json.Marshal(state)
+	check(t, err)
+	check(t, os.WriteFile(filepath.Join(output, catalogManifest), raw, 0600))
 	item = run()
 	if readPDFIndex(t, output, item)[2] != pages[2] || !bytes.Equal(readFile(t, filepath.Join(input, name)), original) {
-		t.Fatal("failed to re-enable search or source modified")
+		t.Fatal("automatic PDF text upgrade failed or source modified")
 	}
 }
 
@@ -125,8 +135,8 @@ func TestOCROptIn(t *testing.T) {
 	t.Setenv("ProgramFiles", t.TempDir())
 	input, output := t.TempDir(), t.TempDir()
 	args := []string{"-input", input, "-output", output}
-	if err := run(append(args, "-ocr", "-pdf-text=false"), io.Discard); err == nil {
-		t.Fatal("OCR must require PDF text indexing")
+	if err := run(append(args, "-pdf-text=false"), io.Discard); err == nil {
+		t.Fatal("unexpected PDF indexing switch")
 	}
 	if err := run(append(args, "-ocr"), io.Discard); err == nil || !strings.Contains(err.Error(), "Tesseract") {
 		t.Fatal("expected an actionable OCR setup error", err)

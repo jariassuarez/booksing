@@ -3,6 +3,7 @@
 <main class="folder-directory">
 <h1>{{tr "Carpetas" "Folders"}}</h1>
 <div class="tools"><input type="search" id="query" placeholder="{{tr "Buscar por carpeta, título o autor…" "Search by folder, title or author…"}}" aria-label="{{tr "Buscar por carpeta, título o autor" "Search by folder, title or author"}}"></div>
+{{template "matching"}}
 <div id="branches">{{range .Children}}{{template "branch" .}}{{end}}</div>
 <p id="empty" role="status" {{if .Children}}hidden{{end}}>{{tr "No se encontraron libros." "No matching books."}}</p>
 </main>
@@ -31,7 +32,7 @@ const branches = Array.from(document.querySelectorAll('.branch'), branch => {
   return {branch, details, contents, path, template, reveal}
 })
 function search() {
-  const words = fold(query.value).split(/\s+/).filter(Boolean)
+  const words = searchWords(query.value)
   // Visit children first so each parent can see whether a child matched.
   for (let i = branches.length-1; i >= 0; i--) {
     const row = branches[i]
@@ -40,11 +41,11 @@ function search() {
       const prefix = path === '.' ? details.querySelector('summary span').textContent : path
       const parent = template.parentNode ? template.content : contents
       row.books = Array.from(parent.children).filter(el => el.classList.contains('book-link'))
-        .map(link => ({link, key:fold(prefix + ' ' + link.textContent)}))
+        .map(link => ({link, matches:searchable(prefix + ' ' + link.textContent)}))
     }
     let found = false
-    for (const {link,key} of row.books || []) {
-      link.hidden = !words.every(word => key.includes(word))
+    for (const {link,matches} of row.books || []) {
+      link.hidden = !matches(words)
       if (!link.hidden) found = true
     }
     if (found && words.length) reveal()
@@ -53,13 +54,16 @@ function search() {
   }
   document.getElementById('empty').hidden = branches.some(row => !row.branch.hidden)
 }
+matchOptions(search)
+sensitive.checked = history.state?.sensitive || false
+whole.checked = history.state?.whole || false
 query.value = history.state?.query || ''
 query.oninput = search
 if (query.value) search()
 // Restore the open branches when returning from a book or shelf.
 document.addEventListener('click', event => {
   if (event.target.closest('a')) {
-    try { history.replaceState({expanded:[...expanded],query:query.value},'') } catch {}
+    try { history.replaceState({expanded:[...expanded],query:query.value,sensitive:sensitive.checked,whole:whole.checked},'') } catch {}
   }
 })
 </script></body></html>{{end}}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -21,11 +22,13 @@ func officeFiles(t testing.TB) map[string][]byte {
 		}
 		if format == "docx" {
 			entries = append(entries,
-				testEntry{"word/document.xml", []byte(`<w:document xmlns:w="urn:word"><w:body>Private body</w:body></w:document>`)},
+				testEntry{"word/document.xml", []byte(`<w:document xmlns:w="urn:word"><w:body><w:p><w:r><w:t>Private body</w:t></w:r></w:p></w:body></w:document>`)},
 				testEntry{"docProps/core.xml", []byte(`<cp:coreProperties xmlns:cp="urn:props" xmlns:dc="urn:dc"><dc:title>Design guide</dc:title><dc:language>en-US</dc:language><dc:creator>Ramos, Ana</dc:creator><dc:description>Paris &amp; Madrid</dc:description></cp:coreProperties>`)},
 				testEntry{"docProps/thumbnail.png", pageImage(t, 6)})
 		} else {
-			entries = append(entries, testEntry{"xl/workbook.xml", []byte(`<workbook/>`)})
+			entries = append(entries,
+				testEntry{"xl/workbook.xml", []byte(`<workbook><sheets><sheet name="Costs" sheetId="1" id="rId1"/></sheets></workbook>`)},
+				testEntry{"xl/worksheets/sheet1.xml", []byte(`<worksheet><sheetData><row r="7"><c r="B7" t="inlineStr"><is><t>Private body</t></is></c></row></sheetData></worksheet>`)})
 			if format == "xlsm" {
 				entries = append(entries, testEntry{"xl/vbaProject.bin", []byte("opaque binary")})
 			}
@@ -60,20 +63,33 @@ func TestOfficeCatalog(t *testing.T) {
 		page := string(readFile(t, filepath.Join(output, b.Detail.Path)))
 		checkOriginalLink(t, page, filepath.Join(input, b.Path))
 		if b.PDFText != nil || len(b.Images) != 0 || strings.Contains(page, "Private body") ||
-			strings.Contains(page, `id="read"`) || !strings.Contains(page, "Open original") {
+			!strings.Contains(page, `id="read"`) || !strings.Contains(page, "Open original") || b.Office == nil || b.Office.Text == nil {
 			t.Fatal("unexpected preview or missing original", b.Path)
+		}
+		lines := readTextLines(t, output, *b.Office.Text)
+		if len(lines) != b.Office.Entries || !strings.Contains(page, "../"+b.Office.Text.Path) {
+			t.Fatal("inconsistent Office reader", b.Path, lines)
 		}
 		switch b.Format {
 		case "docx":
+			if len(lines) != 1 || lines[0] != "1\tPrivate body" {
+				t.Fatal(lines)
+			}
 			if b.Title != "Design Guide" || b.Author != "Ana Ramos" || b.Description != "Paris & Madrid" ||
 				b.Language != "en" || b.Publisher != "Wind Press" || b.Pages != 8 || !b.HasCover || len(b.Folders) != 2 {
 				t.Fatal(b)
 			}
 		case "xls":
+			if !strings.Contains(strings.Join(lines, "\n"), "Costs\tA2\tJune") {
+				t.Fatal(lines)
+			}
 			if b.Title != "Libros De Julio" || b.Author != "María Soto" || b.Description != "Colección" {
 				t.Fatal(b)
 			}
 		case "xlsx", "xlsm":
+			if len(lines) != 1 || lines[0] != "Costs\tB7\tPrivate body" {
+				t.Fatal(lines)
+			}
 			if b.Title != "Costs" || b.Pages != 0 || b.HasCover {
 				t.Fatal(b)
 			}
@@ -109,5 +125,54 @@ func TestOfficeParts(t *testing.T) {
 	check(t, err)
 	if b.Title != "" || b.Publisher != "" || len(cover) > 0 {
 		t.Fatal("invalid optional metadata should be ignored")
+	}
+}
+
+func TestOfficeTextUpgradeAndRepair(t *testing.T) {
+	input, output := t.TempDir(), t.TempDir()
+	data := officeFiles(t)["docx"]
+	for _, name := range []string{"a.docx", "b.docx"} {
+		check(t, os.WriteFile(filepath.Join(input, name), data, 0600))
+	}
+	opt := options{input: input, output: output, lang: "en"}
+	check(t, generate(opt, io.Discard))
+	state := readCatalog(t, output)
+	item := state.Books[state.Files["a.docx"].Hash]
+	index := *item.Office.Text
+	path := filepath.Join(output, index.Path)
+	check(t, os.Remove(path))
+	item.Office = nil
+	state.Books[item.Hash] = item
+	raw, err := json.Marshal(state)
+	check(t, err)
+	check(t, os.WriteFile(filepath.Join(output, catalogManifest), raw, 0600))
+	check(t, generate(opt, io.Discard))
+	search := string(readFile(t, filepath.Join(output, "pdf-search.html")))
+	if strings.Count(search, "data-index=") != 1 || !strings.Contains(search, index.Path) || !strings.Contains(search, item.Detail.Path) ||
+		!strings.Contains(search, `id="sensitive"`) || !strings.Contains(search, `id="whole"`) {
+		t.Fatal("missing unique Office result or matching controls")
+	}
+	before, err := os.Stat(path)
+	check(t, err)
+	opt.libraryName = "Reading room"
+	check(t, generate(opt, io.Discard))
+	after, err := os.Stat(path)
+	check(t, err)
+	if !os.SameFile(before, after) {
+		t.Fatal("replaced existing text index")
+	}
+	check(t, os.WriteFile(path, []byte("altered"), 0600))
+	opt.audit = true
+	if generate(opt, io.Discard) == nil {
+		t.Fatal("missed damaged index")
+	}
+	opt.audit, opt.repair = false, true
+	check(t, generate(opt, io.Discard))
+	opt.audit, opt.repair = true, false
+	check(t, generate(opt, io.Discard))
+	preserved, err := filepath.Glob(filepath.Join(output, "preserved-*", "*.js"))
+	check(t, err)
+	if len(preserved) != 1 || string(readFile(t, preserved[0])) != "altered" || readTextLines(t, output, index)[0] != "1\tPrivate body" {
+		t.Fatal("repair failed to preserve and restore text")
 	}
 }

@@ -24,11 +24,13 @@ var bookIcon []byte
 type desktop struct {
 	desktopUpdates
 	lang                                       uiLanguage
-	input, output, libraryName                 *tk.TEntryWidget
-	readers, pdfText, ocr                      *tk.VariableOpt
+	input, output                              *tk.TComboboxWidget
+	libraryName                                *tk.TEntryWidget
+	recent                                     folderHistory
+	readers, ocr                               *tk.VariableOpt
 	optionsButton                              *tk.TButtonWidget
 	optionsOpen                                bool
-	index, scans                               *tk.TCheckbuttonWidget
+	scans                                      *tk.TCheckbuttonWidget
 	start, open, report, audit, repair, toggle *tk.TButtonWidget
 	status                                     *tk.TLabelWidget
 	bar                                        *tk.TProgressbarWidget
@@ -77,6 +79,8 @@ func desktopStyle() (int, int) {
 	tk.StyleConfigure(".", tk.Background(paper), tk.Foreground(ink), tk.Bordercolor(rule), tk.Focuscolor(green))
 	tk.StyleConfigure("TEntry", tk.Padding(gap+2), tk.Fieldbackground("white"))
 	tk.StyleMap("TEntry", tk.Bordercolor, "focus", green)
+	tk.StyleConfigure("TCombobox", tk.Padding(gap+2), tk.Fieldbackground("white"))
+	tk.StyleMap("TCombobox", tk.Bordercolor, "focus", green)
 	tk.StyleConfigure("TButton", tk.Padding(fmt.Sprintf("%d %d", gap*2, gap)), tk.Background("#e5eee8"),
 		tk.Foreground(green), tk.Bordercolor(rule), tk.Lightcolor("#e5eee8"), tk.Darkcolor("#e5eee8"))
 	tk.StyleMap("TButton", tk.Background, "disabled", "#f0f1ee", "pressed", "#c5e1d3", "active", "#d4e6dc",
@@ -96,7 +100,7 @@ func newDesktop() *desktop {
 	gap, width := desktopStyle()
 	tk.App.WmTitle("Booksing " + version)
 	tk.App.IconPhoto(tk.NewPhoto(tk.Data(bookIcon)))
-	d := &desktop{lang: "es", updates: make(chan progress, 1), done: make(chan desktopResult, 1)}
+	d := &desktop{lang: "es", recent: loadFolders(), updates: make(chan progress, 1), done: make(chan desktopResult, 1)}
 	frame := tk.TFrame(tk.Padding(4 * gap))
 	tk.Pack(frame, tk.Fill("both"), tk.Expand(true))
 	tk.GridColumnConfigure(frame, 0, tk.Weight(1))
@@ -138,7 +142,7 @@ func newDesktop() *desktop {
 	group(0, "Idioma", "Language")
 	group(1, "Biblioteca", "Library")
 	group(2, "Contenido", "Content")
-	group(3, "PDF", "PDF")
+	group(3, "Búsqueda", "Search")
 	group(5, "Actualizaciones", "Updates")
 	group(6, "Mantenimiento", "Maintenance")
 	d.toggle = menu.TButton(tk.Command(func() {
@@ -155,11 +159,15 @@ func newDesktop() *desktop {
 	translate(subtitle.Window, "Crea una biblioteca sin mover ni copiar los originales.", "Build an offline library while keeping your originals in place.")
 	place(subtitle, 0, 0, 2, "w", gap)
 
-	folder := func(row int, es, en string, existing bool) *tk.TEntryWidget {
+	folder := func(row int, es, en string, existing bool, recent []string) *tk.TComboboxWidget {
 		label := form.TLabel(tk.Font("TkDefaultFont", 10, "bold"))
 		translate(label.Window, es, en)
 		place(label, row, 0, 2, "w", gap)
-		entry := form.TEntry(tk.Width(28), tk.Textvariable(""))
+		entry := form.TCombobox(tk.Width(28), tk.Textvariable(""), tk.Values(recent))
+		if len(recent) > 0 {
+			entry.Current(0)
+		}
+		tk.Bind(entry, "<<ComboboxSelected>>", tk.Command(d.rememberFolders))
 		tk.Grid(entry, tk.Row(row+1), tk.Column(0), tk.Sticky("ew"), tk.Padx("0 10"))
 		button := form.TButton(tk.Command(func() {
 			opts := []tk.Opt{tk.Title(d.lang.text(es, en)), tk.Mustexist(existing), tk.Parent(tk.App)}
@@ -168,6 +176,7 @@ func newDesktop() *desktop {
 			}
 			if dir := tk.ChooseDirectory(opts...); dir != "" {
 				entry.Configure(tk.Textvariable(filepath.FromSlash(dir)))
+				d.rememberFolders()
 			}
 		}))
 		translate(button.Window, "Elegir…", "Browse…")
@@ -175,10 +184,10 @@ func newDesktop() *desktop {
 		d.controls = append(d.controls, entry.Window, button.Window)
 		return entry
 	}
-	d.input = folder(2, "Carpeta de entrada", "Input folder", true)
-	d.output = folder(4, "Carpeta de salida", "Output folder", false)
+	d.input = folder(2, "Carpeta de entrada", "Input folder", true, d.recent.Inputs)
+	d.output = folder(4, "Carpeta de salida", "Output folder", false, d.recent.Outputs)
 	help := form.TLabel(tk.Wraplength(width), tk.Foreground(muted))
-	translate(help.Window, "Elige una carpeta vacía o un catálogo de Booksing. Mantén la carpeta de entrada accesible para abrir los archivos.", "Use an empty folder or an existing Booksing catalog. Keep the input folder connected to open the files.")
+	translate(help.Window, "Elige una carpeta vacía o un catálogo de Booksing. El catálogo incluye texto de PDF, Word y Excel. Mantenlo privado y conserva los originales.", "Use an empty folder or an existing Booksing catalog. The catalog includes PDF, Word and Excel text. Keep it private and keep the originals available.")
 	place(help, 6, 0, 2, "w", gap*2)
 	d.libraryName = menu.TEntry(tk.Textvariable(""))
 	d.translations = append(d.translations, func(lang uiLanguage) {
@@ -189,24 +198,14 @@ func newDesktop() *desktop {
 	read := menu.TCheckbutton(d.readers)
 	translate(read.Window, "Guardar texto EPUB e imágenes de cómics", "Save EPUB text and comic images")
 	place(read, 2, 1, 1, "w", gap)
-	d.pdfText, d.ocr = tk.Variable("1"), tk.Variable("0")
-	d.index = menu.TCheckbutton(d.pdfText, tk.Command(func() {
-		if d.pdfText.Get() == "0" {
-			d.ocr.Set("0")
-		}
-		d.optionsLabel()
-	}))
-	d.scans = menu.TCheckbutton(d.ocr, tk.Command(func() {
-		if d.ocr.Get() == "1" {
-			d.pdfText.Set("1")
-		}
-		d.optionsLabel()
-	}))
-	translate(d.index.Window, "Indexar texto de los PDF", "Index PDF text")
+	automatic := menu.TLabel(tk.Foreground(muted))
+	translate(automatic.Window, "Se indexa el texto de PDF, Word y Excel", "PDF, Word and Excel text is indexed automatically")
+	place(automatic, 3, 1, 1, "w", gap)
+	d.ocr = tk.Variable("0")
+	d.scans = menu.TCheckbutton(d.ocr, tk.Command(d.optionsLabel))
 	translate(d.scans.Window, "OCR local para PDF escaneados (requiere Tesseract)", "Local OCR for scanned PDFs (requires Tesseract)")
-	place(d.index, 3, 1, 1, "w", gap)
 	place(d.scans, 4, 1, 1, "w", gap)
-	d.controls = append(d.controls, d.optionsButton.Window, d.index.Window, d.scans.Window)
+	d.controls = append(d.controls, d.optionsButton.Window, d.scans.Window)
 	d.desktopUpdates = newDesktopUpdates()
 	d.updateButton = menu.TCheckbutton(d.autoUpdate, tk.Command(d.toggleUpdates))
 	translate(d.updateButton.Window, "Buscar actualizaciones en GitHub al iniciar", "Check GitHub for updates at startup")
@@ -245,6 +244,7 @@ func newDesktop() *desktop {
 			d.status.Configure(tk.Txt(d.lang.text("Espera a que termine el proceso antes de cerrar.", "Please wait for the operation to finish before closing.")))
 			return
 		}
+		d.rememberFolders()
 		d.stopChecking()
 		tk.Destroy(tk.App)
 	})
@@ -293,12 +293,13 @@ func (d *desktop) begin(audit, repair bool) {
 		return
 	}
 	opt := options{input: d.input.Textvariable(), output: d.output.Textvariable(), libraryName: d.libraryName.Textvariable(),
-		noPDFText: d.pdfText.Get() == "0", ocr: d.ocr.Get() == "1",
+		ocr:     d.ocr.Get() == "1",
 		readers: d.readers.Get() == "1", lang: d.lang, audit: audit, repair: repair}
 	if strings.TrimSpace(opt.input) == "" || strings.TrimSpace(opt.output) == "" {
 		d.status.Configure(tk.Txt(d.lang.text("Elige las dos carpetas para continuar.", "Choose both folders to continue.")))
 		return
 	}
+	d.rememberFolders()
 	d.resultDir = ""
 	d.busy(true)
 	d.bar.Configure(tk.Mode("indeterminate"))

@@ -20,7 +20,8 @@
 {{if .Name}}{{template "toolbar" "author"}}{{else}}{{template "toolbar" "books"}}{{end}}
 <main><h1>{{if .Name}}{{.Name}}{{else}}{{tr "Biblioteca" "My library"}}{{end}}</h1>
 <div class="tools"><input type="search" id="query" placeholder="{{tr "Buscar libros…" "Search books…"}}" aria-label="{{tr "Buscar por título, autor, carpeta, serie o ISBN" "Search title, author, folder, series or ISBN"}}">
-{{if .PDFSearch}}<a class="action" id="pdf-link" href="pdf-search.html">{{tr "Buscar en PDF" "Search PDFs"}}</a>{{end}}</div>
+{{if .TextSearch}}<a class="action" id="pdf-link" title="{{tr "Buscar en PDF, Word y Excel" "Search PDF, Word and Excel files"}}" href="pdf-search.html">{{tr "Buscar en archivos" "Search contents"}}</a>{{end}}</div>
+{{template "matching"}}
 {{template "options" .Options}}
 <nav aria-label="{{tr "Resultados" "Results"}}"><span id="count" aria-live="polite">{{template "bookCount" (len .Books)}}</span><button id="prev" hidden>{{tr "Anterior" "Previous"}}</button><button id="next" hidden>{{tr "Siguiente" "Next"}}</button></nav>
 <section id="shelf" class="grid">
@@ -42,9 +43,23 @@
 {{if .Series}}<p>{{.Series}} {{if .SeriesIndex}}#{{.SeriesIndex}}{{end}}</p>{{end}}
 <p class="muted">{{.Publisher}} {{if .ISBN}} · ISBN {{.ISBN}}{{end}}</p>
 <nav><a class="action" href="{{.Original}}">{{if eq .Format "pdf"}}{{tr "Leer PDF" "Read PDF"}}{{else}}{{tr "Abrir original" "Open original"}}{{end}}</a>
-{{if or .Text .Images}}<a href="#read">{{tr "Leer aquí" "Read here"}}</a>{{end}}</nav>
+{{if or .Text .Images (and .Office .Office.Text)}}<a href="#read">{{tr "Leer aquí" "Read here"}}</a>{{end}}</nav>
 {{if .Note}}<p class="muted">{{.Note}}</p>{{end}}
 <p class="description">{{.Description}}</p></div></section>
+{{if and .Office .Office.Text}}
+<section id="read" class="office-reader" data-kind="{{.Format}}" data-index="../{{.Office.Text.Path}}" hidden>
+<h2>{{if eq .Format "docx"}}{{tr "Texto del documento" "Document text"}}{{else}}{{tr "Celdas del libro" "Workbook cells"}}{{end}}</h2>
+<p class="muted">{{tr "Vista de texto. Abre el original para ver el formato completo." "Text preview. Open the original for full formatting."}}</p>
+<div class="tools sticky">
+{{if ne .Format "docx"}}<select id="sheet" aria-label="{{tr "Hoja de cálculo" "Worksheet"}}"></select>{{end}}
+<button id="prev" disabled>{{tr "Anterior" "Previous"}}</button>
+<span id="number" role="status">{{tr "Cargando…" "Loading…"}}</span>
+<button id="next" disabled>{{tr "Siguiente" "Next"}}</button>
+</div>
+<div id="entries"></div>
+</section>
+<script src="../assets/booksing.js"></script>
+{{end}}
 {{if .Text}}<article class="reader" id="read">{{.Text}}</article>{{end}}
 {{if .Images}}<div id="read"><div class="tools sticky"><button id="prev">{{tr "Anterior" "Previous"}}</button><span id="number" aria-live="polite"></span><button id="next">{{tr "Siguiente" "Next"}}</button></div>
 {{range .Images}}<img loading="lazy" class="comic" src="../{{.Path}}" alt="{{tr "Página del cómic" "Comic page"}}">{{end}}</div>
@@ -56,10 +71,20 @@
 <main><h1>{{tr "Informe de importación" "Import report"}}</h1><p>{{tr "Archivos revisados" "Files checked"}} · {{len .}}. {{tr "Los originales se conservan en la carpeta de entrada." "Original files stay in the input folder."}}</p>
 <p class="muted">{{tr "Para volver a procesar un archivo, corrígelo en la carpeta de entrada y vuelve a generar la biblioteca." "To retry a file, correct it in the input folder and generate the library again."}}</p>
 <div class="tools"><input type="search" aria-label="{{tr "Filtrar resultados" "Filter results"}}" id="query" placeholder="{{tr "Filtrar por archivo, estado o motivo" "Filter by filename, status or reason"}}"></div>
+{{template "matching"}}
 <table><thead><tr><th>{{tr "Ruta relativa" "Relative path"}}</th><th>{{tr "Resultado" "Result"}}</th><th>{{tr "Detalles" "Details"}}</th></tr></thead><tbody>
 {{range .}}<tr><td>{{.Name}}</td><td>{{.Status}}</td><td>{{.Reason}}</td></tr>{{end}}
 </tbody></table></main>
+<script src="assets/booksing.js"></script>
 <script>
-const q = document.getElementById('query')
-q.oninput = () => document.querySelectorAll('tbody tr').forEach(row => row.hidden = !row.textContent.toLowerCase().includes(q.value.toLowerCase()))
+const q = byID('query')
+const rows = Array.from(document.querySelectorAll('tbody tr'), row =>
+  [row, searchable(Array.from(row.cells, cell => cell.textContent).join(' '))])
+function search() {
+  const words = searchWords(q.value)
+  for (const [row,matches] of rows) row.hidden = !matches(words)
+}
+matchOptions(search)
+q.oninput = search
+search()
 </script></body></html>{{end}}

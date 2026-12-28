@@ -35,7 +35,7 @@ type options struct {
 	maxSize                int64
 	languages              string
 	audit, repair, readers bool
-	noPDFText, ocr         bool
+	ocr                    bool
 }
 
 func (opt options) update(p progress) {
@@ -73,7 +73,6 @@ func run(args []string, out io.Writer) error {
 	flags.BoolVar(&opt.audit, "audit", false, "verify the catalog without writing anything")
 	flags.BoolVar(&opt.repair, "repair", false, "verify and regenerate damaged or missing outputs")
 	flags.BoolVar(&opt.readers, "readers", false, "include EPUB text and comic pages (uses additional disk space)")
-	pdfText := flags.Bool("pdf-text", true, "index PDF text for offline page search")
 	flags.BoolVar(&opt.ocr, "ocr", false, "use local Tesseract for PDF pages without text")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -91,7 +90,6 @@ func run(args []string, out io.Writer) error {
 		return errors.New("-lang must be es or en")
 	}
 	opt.lang = uiLanguage(*lang)
-	opt.noPDFText = !*pdfText
 	return generate(opt, out)
 }
 

@@ -3,6 +3,7 @@
 <main class="directory">
 <h1>{{tr "Autores" "Authors"}}</h1>
 <div class="tools"><input type="search" id="query" placeholder="{{tr "Buscar por nombre de autor" "Search by author name"}}" aria-label="{{tr "Buscar autor" "Search authors"}}"></div>
+{{template "matching"}}
 <nav class="alphabet" aria-label="{{tr "Ir a la letra" "Jump to letter"}}">
 {{range $i, $section := .}}<a href="#group-{{$i}}">{{$section.Initial}}</a>{{end}}
 </nav>
@@ -14,20 +15,20 @@
 {{end}}</ul></section>
 {{end}}
 <p id="empty" role="status" {{if .}}hidden{{end}}>{{tr "No se encontraron autores." "No matching authors."}}</p></main>
+<script src="assets/booksing.js"></script>
 <script>
-const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 const groups = Array.from(document.querySelectorAll('.directory section'), section => ({
   section, jump: document.querySelector('.alphabet a[href="#'+section.id+'"]'),
-  names: Array.from(section.querySelectorAll('li'), li => [li, fold(li.querySelector('span').textContent)])
+  names: Array.from(section.querySelectorAll('li'), li => [li, searchable(li.querySelector('span').textContent)])
 }))
 const query = document.getElementById('query')
 function search() {
-  const words = fold(query.value).split(/\s+/).filter(Boolean)
+  const words = searchWords(query.value)
   let total = 0
   for (const {section, jump, names} of groups) {
     let count = 0
-    for (const [li, name] of names) {
-      li.hidden = !words.every(word => name.includes(word))
+    for (const [li, matches] of names) {
+      li.hidden = !matches(words)
       if (!li.hidden) count++
     }
     section.hidden = jump.hidden = count === 0
@@ -35,6 +36,7 @@ function search() {
   }
   document.getElementById('empty').hidden = total > 0
 }
+matchOptions(search)
 query.oninput = search
 search()
 </script></body></html>{{end}}

@@ -22,11 +22,28 @@ func TestDesktop(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", config)
 	t.Setenv("AppData", config)
+	previous := filepath.Join(config, "Mis libros {a} & [2026]")
+	other := filepath.Join(config, "old $drive")
+	lastOutput := filepath.Join(config, "Mi colección")
+	check(t, (folderHistory{Inputs: []string{previous, other}, Outputs: []string{lastOutput}}).save())
 	d := newDesktop()
 	defer tk.Destroy(tk.App)
 	_, err := tk.NewTicker(20*time.Millisecond, d.poll)
 	check(t, err)
 	tk.Update()
+	if d.input.Textvariable() != previous || d.output.Textvariable() != lastOutput {
+		t.Fatal("missing last directories", d.input.Textvariable(), d.output.Textvariable())
+	}
+	d.input.Current(1)
+	if d.input.Textvariable() != other {
+		t.Fatal("previous folder not available", d.input.Textvariable())
+	}
+	d.rememberFolders()
+	if h := loadFolders(); h.Inputs[0] != other || h.Outputs[0] != lastOutput {
+		t.Fatal(h)
+	}
+	d.input.Configure(tk.Textvariable(""))
+	d.output.Configure(tk.Textvariable(""))
 	if d.optionsOpen || !strings.Contains(d.optionsButton.Txt(), "Opciones") {
 		t.Fatal("expected a collapsed options menu")
 	}
@@ -37,26 +54,24 @@ func TestDesktop(t *testing.T) {
 	if size() != closed {
 		t.Fatalf("opening options resized the window from %s to %s", closed, size())
 	}
-	if !d.optionsOpen || d.ocr.Get() != "0" || d.pdfText.Get() != "1" {
+	if !d.optionsOpen || d.ocr.Get() != "0" {
 		t.Fatal("opening the menu must leave OCR off")
 	}
-	d.index.Invoke()
 	d.scans.Invoke()
-	if d.ocr.Get() != "1" || d.pdfText.Get() != "1" {
-		t.Fatal("opting into OCR should also enable indexing")
+	if d.ocr.Get() != "1" {
+		t.Fatal("OCR was not enabled")
 	}
 	d.optionsButton.Invoke()
 	if d.optionsOpen || !strings.Contains(d.optionsButton.Txt(), "OCR") {
 		t.Fatal("show that OCR is active even with options closed")
 	}
 	d.optionsButton.Invoke()
-	d.index.Invoke()
-	d.index.Invoke()
+	d.scans.Invoke()
 	if d.ocr.Get() != "0" {
-		t.Fatal("re-enabling indexing must not enable OCR")
+		t.Fatal("OCR was not disabled")
 	}
 	testDesktopUpdates(t, d)
-	if d.start.Txt() != "Generar HTML" || d.readers.Get() != "0" || d.libraryName.Textvariable() != "" || d.pdfText.Get() != "1" || d.ocr.Get() != "0" {
+	if d.start.Txt() != "Generar HTML" || d.readers.Get() != "0" || d.libraryName.Textvariable() != "" || d.ocr.Get() != "0" {
 		t.Fatal(d.start.Txt(), d.readers.Get())
 	}
 	d.start.Invoke()
@@ -93,6 +108,9 @@ func TestDesktop(t *testing.T) {
 		}
 	}
 	runButton(d.start, true)
+	if h := loadFolders(); h.Inputs[0] != input || h.Outputs[0] != output {
+		t.Fatal(h)
+	}
 	assertPage := func(name, want string) {
 		t.Helper()
 		if !strings.Contains(string(readFile(t, filepath.Join(output, name))), want) {
@@ -108,7 +126,7 @@ func TestDesktop(t *testing.T) {
 	d.toggle.Invoke()
 	runButton(d.start, true)
 	assertPage("index.html", "<h1>Biblioteca</h1>")
-	assertPage("index.html", `href="pdf-search.html">Buscar en PDF`)
+	assertPage("index.html", `href="pdf-search.html">Buscar en archivos`)
 	assertPage("index.html", "<title>Biblioteca · Luz &amp; Mar</title>")
 	assertPage("authors.html", `aria-current="page">Autores`)
 	assertPage("report.html", "Indexado")

@@ -52,7 +52,7 @@ Each distinct author adds a file. The generator skips unchanged author pages usi
 
 ## ADR 008 · Link standalone catalogs to the source files
 
-The standalone generator hashes the originals for identification and links directly to the selected source for each book. Generated thumbnails and HTML keep the default export small. Full reader previews are opt-in. The original path must remain accessible and is visible in the HTML. The optional server keeps its own storage to serve clients without access to the original filesystem.
+The standalone generator hashes the originals for identification and links directly to the selected source for each book. Generated thumbnails and HTML keep the default export small. EPUB and comic previews are opt-in. The original path must remain accessible and is visible in the HTML. The optional server keeps its own storage to serve clients without access to the original filesystem.
 
 The version 2 catalog retains the library name and the digest of each generated page. Restoring the two editable text fields in memory lets the generator verify the remaining HTML against that digest, including pages from version 1. This keeps changes to links or scripts subject to explicit repair.
 
@@ -60,8 +60,13 @@ The version 2 catalog retains the library name and the digest of each generated 
 
 PDFium extracts one page at a time. The generator stores one gzip-compressed text index per searchable PDF. Each index uses a local script containing base64 data so browsers can read it from disk without a server. The search page decompresses each selected document on demand, retaining physical page numbers for links into the source PDF.
 
-OCR uses a local Tesseract installation and language data supplied by the user. This keeps OCR dependencies out of the desktop packages. Each page without embedded text runs in a separate process with a timeout. The process receives only the rendered page through standard input. Users can disable indexing to exclude searchable text from a new export.
+OCR uses a local Tesseract installation and language data supplied by the user. This keeps OCR dependencies out of the desktop packages. Each page without embedded text runs in a separate process with a timeout. The process receives only the rendered page through standard input. OCR remains opt-in. Embedded text is always indexed.
 
 ## ADR 010 · Preserve source folders across deduplication
 
 The collector records the parent folder of every accepted path, including reused receipts, before choosing one original per digest. Each book keeps a sorted list of distinct relative folders. This allows the offline shelf to count a book once under a common ancestor and still list it under every matching subfolder. The generator builds the folder directory and filter trees from the same relative paths. Each node represents one full path, keeping identically named folders in separate branches. The browser keeps shelf selections in the URL fragment. Folder membership requires no extra copies or server.
+
+
+## ADR 011 · Share one local text index between search and Office previews
+
+Each distinct Word document or Excel workbook has one compressed index. Each line contains a paragraph number or a sheet and cell address followed by normalized text. The offline reader and the content search page use these same records. The manifest tracks the index digest and remembers attempts that produced no text. Catalogs with metadata alone automatically process those Office files on the next generation. The existing PDF search URL and manifest key stay compatible with bookmarked catalogs. Keep the output private because document text is recoverable from the indexes.

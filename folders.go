@@ -27,7 +27,7 @@ func (l uiLanguage) filters(mode string, books []*catalogItem, order *collate.Co
 	nodes := map[string]*folderNode{"": root}
 	for _, book := range books {
 		// Keep empty branches selectable when coming from the main shelf.
-		include := mode != "pdf" || book.PDFText != nil
+		include := mode != "text" || book.textIndex() != nil
 		if include {
 			root.Count++
 		}

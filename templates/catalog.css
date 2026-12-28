@@ -166,3 +166,19 @@ th:first-child{width:45%}th:nth-child(2){width:20%}
   .card h3{font-size:17px}
 }
 @media(max-width:360px){#pdf-link::before{display:none}.filter-fields{grid-template-columns:minmax(0,1fr)}}
+
+.office-reader{max-width:860px;margin:36px auto;border-top:1px solid var(--rule)}
+.office-reader .sticky{border-bottom:1px solid var(--rule)}
+.office-reader select{max-width:100%;min-width:0}
+.office-reader #number{font-size:14px;font-variant-numeric:tabular-nums}
+#entries>div{border-bottom:1px solid var(--rule);padding:12px 16px}
+#entries small{font-weight:600;overflow-wrap:anywhere}
+#entries p{margin:0;min-width:0}
+[data-kind="docx"] #entries p{font:19px/1.65 Georgia,serif}
+[data-kind^="xls"] #entries>div{display:grid;grid-template-columns:6em 1fr;gap:12px;align-items:baseline}
+#entries .selected-entry{background:var(--wash);box-shadow:inset 4px 0 var(--accent)}
+@media(max-width:600px){.office-reader .sticky{gap:8px}.office-reader button{padding:7px 10px;font-size:14px}.office-reader select{width:100%}}
+.matching{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:8px}
+.matching label{display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:14px;padding:4px 0}
+.matching input{flex:none;min-width:0;margin:0;width:16px;height:16px;accent-color:var(--accent)}
+.pdfsearch .tools{margin-bottom:0}

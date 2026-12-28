@@ -1,22 +1,24 @@
-{{define "pdfSearch"}}{{template "head" (header (tr "Buscar en PDF" "Search PDFs") "")}}
+{{define "textSearch"}}{{template "head" (header (tr "Buscar en archivos" "Search contents") "")}}
 {{template "toolbar" "search"}}
 <main class="pdfsearch">
-<h1>{{tr "Buscar en PDF" "Search PDFs"}}</h1>
-<p class="muted">{{tr "Documentos con texto" "Documents with text"}} {{len .Documents}} / {{.Total}} · {{tr "Páginas con texto" "Pages with text"}} {{.IndexedPages}} / {{.Pages}}</p>
+<h1>{{tr "Buscar en archivos" "Search contents"}}</h1>
+<p>{{tr "Busca en páginas PDF, párrafos de Word y celdas de Excel." "Search PDF pages, Word paragraphs and Excel cells."}}</p>
+<p class="muted">{{tr "Documentos con texto" "Documents with text"}} {{len .Documents}} / {{.Total}}{{if .Pages}} · {{tr "Páginas PDF con texto" "PDF pages with text"}} {{.IndexedPages}} / {{.Pages}}{{end}}</p>
 {{if and (not .OCR) (lt .IndexedPages .Pages)}}<p>{{tr "Para buscar en páginas escaneadas, activa el OCR local en Booksing y vuelve a generar el catálogo." "To search scanned pages, enable local OCR in Booksing and generate the catalog again."}}</p>{{end}}
 {{if .Documents}}
 <form id="search">
 <div class="tools">
-<input type="search" id="query" aria-label="{{tr "Buscar dentro de los PDF" "Search inside PDFs"}}" placeholder="{{tr "Palabras o «frase exacta»" "Words or “exact phrase”"}}" required autofocus>
+<input type="search" id="query" aria-label="{{tr "Buscar dentro de los archivos" "Search inside files"}}" placeholder="{{tr "Palabras o «frase exacta»" "Words or “exact phrase”"}}" required autofocus>
 <button class="action" type="submit">{{tr "Buscar" "Search"}}</button>
 </div>
+{{template "matching"}}
 {{template "options" .Options}}
 </form>
 <p id="status" role="status">{{tr "Ejemplo" "Example"}} · {{tr "«renovación automática»" "“automatic renewal”"}}</p>
 <section id="matches"></section>
 <button id="more" hidden>{{tr "Mostrar más resultados" "Show more results"}}</button>
 <div hidden id="sources">{{range .Documents}}
-<a href="{{.Original}}" data-index="{{.PDFText.Path}}" data-author="{{authorName .Author}}" data-folders="{{folderJSON .Folders}}">{{.Title}}</a>{{end}}
+<a href="{{if .Original}}{{.Original}}{{else}}{{.Detail.Path}}{{end}}" data-kind="{{.Format}}" data-index="{{.Index}}" data-author="{{authorName .Author}}" data-folders="{{folderJSON .Folders}}">{{.Title}}</a>{{end}}
 </div>
 <script src="assets/booksing.js"></script>
 <script>
@@ -32,53 +34,25 @@ function updateScope() {
   clearSearch()
   const {found, params} = filter()
   sources = found
+  if (query.value) params.set('q',query.value)
   remember(params)
   statusText.textContent = {{tr "Documentos seleccionados " "Selected documents "}} + sources.length
-}
-
-// Load one local index at a time. The generated script contains only
-// compressed page text and attaches it to its own script element.
-async function readPages(source) {
-  const script = document.createElement('script')
-  try {
-    await new Promise((resolve, reject) => {
-      script.onload = resolve
-      script.onerror = reject
-      script.src = source.dataset.index
-      document.head.append(script)
-    })
-    const bytes = Uint8Array.from(atob(script.pdfData), ch => ch.charCodeAt(0))
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
-    return (await new Response(stream).text()).split('\n')
-  } finally {
-    script.remove()
-  }
-}
-
-function phrasePosition(text, phrase) {
-  const word = /[\p{L}\p{N}]/u
-  for (let pos = text.indexOf(phrase); pos >= 0; pos = text.indexOf(phrase, pos+1)) {
-    if (word.test(phrase[0]) && word.test(text[pos-1] || '')) continue
-    if (word.test(phrase.at(-1)) && word.test(text[pos+phrase.length] || '')) continue
-    return pos
-  }
-  return -1
 }
 
 function showMore() {
   const end = Math.min((Math.floor(shown / pageSize) + 1) * pageSize, hits.length)
   for (; shown < end; shown++) {
-    const {source, number, before, match, after} = hits[shown]
+    const {source, number, label, before, match, after} = hits[shown]
     const article = document.createElement('article')
     const heading = document.createElement('h2')
     const link = document.createElement('a')
-    link.href = source.href + '#page=' + number
+    link.href = source.href + (source.dataset.kind === 'pdf' ? '#page=' : '#item=') + number
     link.target = '_blank'
     link.rel = 'noopener'
-    link.textContent = source.textContent + ' · ' + {{tr "Página " "Page "}} + number
+    link.textContent = source.textContent + ' · ' + label
     heading.append(link)
     const author = document.createElement('small')
-    author.textContent = source.dataset.author
+    author.textContent = source.dataset.kind.toUpperCase() + ' · ' + source.dataset.author
     const excerpt = document.createElement('p'), marker = document.createElement('mark')
     marker.textContent = match
     excerpt.append(before, marker, after)
@@ -99,20 +73,21 @@ function clearSearch() {
 
 async function search(event) {
   event.preventDefault()
-  clearSearch()
+  updateScope()
   const id = active
   const raw = query.value.trim().replace(/\s+/g,' ')
   const quoted = raw.match(/^(?:"(.+)"|«(.+)»|“(.+)”)$/u)
-  const phrase = fold(quoted ? (quoted[1] || quoted[2] || quoted[3]).trim() : raw)
+  const phrase = searchKey(quoted ? (quoted[1] || quoted[2] || quoted[3]).trim() : raw)
   if (!phrase) return
   const requirePhrase = exact.checked || quoted
   const terms = requirePhrase ? [phrase] : phrase.split(' ')
+  const remaining = terms.slice(1)
   let failed = 0, documents = 0
   for (const [i, source] of sources.entries()) {
-    statusText.textContent = {{tr "Buscando en PDF " "Searching PDFs "}} + (i+1) + ' / ' + sources.length
-    let pages
+    statusText.textContent = {{tr "Buscando en archivos " "Searching files "}} + (i+1) + ' / ' + sources.length
+    let lines
     try {
-      pages = await readPages(source)
+      lines = await readTextIndex(source.dataset.index)
     } catch {
       if (id !== active) return
       failed++
@@ -120,12 +95,13 @@ async function search(event) {
     }
     if (id !== active) return
     const start = hits.length
-    pages.forEach((text, index) => {
-      const key = fold(text)
-      const pos = requirePhrase ? phrasePosition(key, phrase) : key.indexOf(terms[0])
-      if (pos < 0 || !terms.every(term => key.includes(term))) return
+    lines.forEach((line, index) => {
+      const {label, text} = textEntry(source.dataset.kind, line, index)
+      const key = searchKey(text)
+      const pos = position(key, terms[0], requirePhrase || whole.checked)
+      if (pos < 0 || !remaining.every(term => position(key,term) >= 0)) return
       const end = pos + terms[0].length
-      hits.push({source, number: index+1,
+      hits.push({source, label, number: index+1,
         before: (pos > 85 ? '…' : '') + text.slice(Math.max(0, pos-85), pos),
         match: text.slice(pos, end),
         after: text.slice(end, end+110) + (text.length > end+110 ? '…' : '')})
@@ -134,7 +110,7 @@ async function search(event) {
     if (shown < pageSize && hits.length > shown) showMore()
   }
   statusText.textContent = hits.length
-    ? {{tr "Documentos " "Documents "}} + documents + ' · ' + {{tr "Páginas " "Pages "}} + hits.length
+    ? {{tr "Documentos " "Documents "}} + documents + ' · ' + {{tr "Resultados " "Results "}} + hits.length
     : {{tr "No se encontraron coincidencias." "No matches found."}}
   if (failed) statusText.textContent += ' · ' + {{tr "Índices que no se pudieron leer " "Unreadable indexes "}} + failed
   more.hidden = shown >= hits.length
@@ -142,7 +118,9 @@ async function search(event) {
 document.getElementById('search').onsubmit = search
 query.oninput = clearSearch
 more.onclick = showMore
-updateScope()
+query.value = state.get('q') || ''
+if (query.value.trim()) byID('search').requestSubmit()
+else updateScope()
 </script>
-{{else}}<p>{{tr "No hay texto de PDF disponible para buscar. Consulta el informe de importación." "There is no searchable PDF text. Check the import report."}}</p>{{end}}
+{{else}}<p>{{tr "No hay texto disponible para buscar. Consulta el informe de importación." "There is no searchable text. Check the import report."}}</p>{{end}}
 </main></body></html>{{end}}
