@@ -23,7 +23,7 @@ var bookIcon []byte
 // in the background. The size-one queue keeps progress updates bounded.
 type desktop struct {
 	lang                                       uiLanguage
-	input, output                              *tk.TEntryWidget
+	input, output, libraryName                 *tk.TEntryWidget
 	readers                                    *tk.VariableOpt
 	start, open, report, audit, repair, toggle *tk.TButtonWidget
 	status                                     *tk.TLabelWidget
@@ -77,7 +77,7 @@ func newDesktop() *desktop {
 	translate(d.toggle.Window, "English", "Español")
 	place(d.toggle, 0, 1, 1, "e", 0)
 	subtitle := frame.TLabel()
-	translate(subtitle.Window, "Crea tu biblioteca HTML para leer sin conexión.", "Build your HTML library for offline reading.")
+	translate(subtitle.Window, "Crea un catálogo HTML con enlaces a tus libros originales.", "Build an HTML catalog that links to your original books.")
 	place(subtitle, 1, 0, 2, "w", 5)
 
 	folder := func(row int, es, en string, existing bool) *tk.TEntryWidget {
@@ -103,18 +103,26 @@ func newDesktop() *desktop {
 	d.input = folder(2, "Carpeta de entrada", "Input folder", true)
 	d.output = folder(4, "Carpeta de salida", "Output folder", false)
 	help := frame.TLabel(tk.Wraplength(545), tk.Foreground("#53675e"))
-	translate(help.Window, "Elige una carpeta vacía o la de una biblioteca de Booksing. Los originales se conservan.", "Choose an empty folder or an existing Booksing library. Your original files are preserved.")
+	translate(help.Window, "Usa una carpeta vacía o una biblioteca de Booksing. Mantén la carpeta de entrada accesible para abrir los libros.", "Choose an empty folder or an existing Booksing library. Keep the input folder accessible to open your books.")
 	place(help, 6, 0, 2, "w", 8)
-	d.readers = tk.Variable("1")
+	nameLabel := frame.TLabel(tk.Font("TkDefaultFont", 10, "bold"))
+	translate(nameLabel.Window, "Nombre de la biblioteca (cabecera y título de la pestaña)", "Library name (header and browser tab title)")
+	place(nameLabel, 7, 0, 2, "w", 4)
+	d.libraryName = frame.TEntry(tk.Textvariable(""))
+	d.translations = append(d.translations, func(lang uiLanguage) {
+		d.libraryName.Configure(tk.Placeholder(lang.text("Booksing o el nombre guardado", "Booksing or the saved name")))
+	})
+	place(d.libraryName, 8, 0, 2, "ew", 0)
+	d.readers = tk.Variable("0")
 	read := frame.TCheckbutton(d.readers)
-	translate(read.Window, "Incluir el texto de los EPUB y las páginas de los cómics", "Include EPUB text and comic pages")
-	place(read, 7, 0, 2, "w", 4)
+	translate(read.Window, "Guardar texto EPUB y páginas de cómics (ocupa más espacio)", "Save EPUB text and comic pages (uses extra disk space)")
+	place(read, 9, 0, 2, "w", 7)
 	d.bar = frame.TProgressbar(tk.Mode("determinate"), tk.Maximum(100))
-	place(d.bar, 8, 0, 2, "ew", 9)
+	place(d.bar, 10, 0, 2, "ew", 9)
 	d.status = frame.TLabel(tk.Wraplength(545), tk.Justify("left"))
-	place(d.status, 9, 0, 2, "ew", 6)
+	place(d.status, 11, 0, 2, "ew", 6)
 	buttons := frame.TFrame()
-	place(buttons, 10, 0, 2, "ew", 6)
+	place(buttons, 12, 0, 2, "ew", 6)
 	d.start = buttons.TButton(tk.Style("Accent.TButton"), tk.Command(func() { d.begin(false, false) }))
 	d.open = buttons.TButton(tk.Command(func() { d.openPage("index.html") }))
 	d.report = buttons.TButton(tk.Command(func() { d.openPage("report.html") }))
@@ -123,7 +131,7 @@ func newDesktop() *desktop {
 	translate(d.report.Window, "Ver informe", "View report")
 	tk.Pack(d.start, d.open, d.report, tk.Side("left"), tk.Padx("0 6"))
 	tools := frame.TFrame()
-	place(tools, 11, 0, 2, "ew", 2)
+	place(tools, 13, 0, 2, "ew", 2)
 	d.audit = tools.TButton(tk.Command(func() { d.begin(true, false) }))
 	d.repair = tools.TButton(tk.Command(func() {
 		if tk.MessageBox(tk.Type("yesno"), tk.Default("no"), tk.Icon("question"), tk.Title("Booksing"),
@@ -134,7 +142,7 @@ func newDesktop() *desktop {
 	translate(d.audit.Window, "Comprobar integridad", "Check integrity")
 	translate(d.repair.Window, "Reparar…", "Repair…")
 	tk.Pack(d.audit, d.repair, tk.Side("left"), tk.Padx("0 6"))
-	d.controls = append(d.controls, read.Window, d.toggle.Window, d.start.Window, d.audit.Window, d.repair.Window)
+	d.controls = append(d.controls, d.libraryName.Window, read.Window, d.toggle.Window, d.start.Window, d.audit.Window, d.repair.Window)
 	d.translate()
 	d.busy(false)
 	tk.WmProtocol(tk.App, "WM_DELETE_WINDOW", func() {
@@ -174,7 +182,8 @@ func (d *desktop) begin(audit, repair bool) {
 	if d.running {
 		return
 	}
-	opt := options{input: d.input.Textvariable(), output: d.output.Textvariable(), readers: d.readers.Get() == "1", lang: d.lang, audit: audit, repair: repair}
+	opt := options{input: d.input.Textvariable(), output: d.output.Textvariable(), libraryName: d.libraryName.Textvariable(),
+		readers: d.readers.Get() == "1", lang: d.lang, audit: audit, repair: repair}
 	if strings.TrimSpace(opt.input) == "" || strings.TrimSpace(opt.output) == "" {
 		d.status.Configure(tk.Txt(d.lang.text("Elige las dos carpetas para continuar.", "Choose both folders to continue.")))
 		return

@@ -4,11 +4,11 @@ The following decisions are accepted for the current single-writer application. 
 
 ## ADR 000 · Default to offline HTML
 
-A personal library should open directly on disk. A shared Go generator reads two folder settings, renders escaped HTML and writes a portable tree of relative links. The standalone manifest owns catalog metadata and artifact digests. A read-only integrity audit and explicit repair operate on that manifest. The program can reuse existing pages without a service.
+A personal library should open directly on disk. A shared Go generator reads two folder settings, renders escaped HTML and writes relative navigation links. The standalone manifest owns catalog metadata and artifact digests. A read-only integrity audit and explicit repair operate on that manifest. The program can reuse existing pages without a service.
 
 Full offline readers trade extra disk space for local access. Users can disable them. The optional server shares the import and storage layers and uses its own checkpoint and search adapter.
 
-## ADR 001 · Keep originals and publish immutable copies
+## ADR 001 · Keep originals and publish immutable copies in server mode
 
 Inbox files may be the operator's only copies. The importer opens them for reading, writes an exclusive temporary file on the destination filesystem, checks the byte count and publishes with a hard link. Existing files are verified by digest. SHA-256 over the source bytes identifies the document and distinguishes editions. Filenames contain a readable author and title prefix.
 
@@ -49,3 +49,9 @@ Tk increases executable size. The desktop works locally without starting a web s
 A directory page and one page per author use relative links so the whole library stays portable. Both book grids use the same template. The selected catalog language controls sorting. A digest of the normalized credit names each page, keeping filenames stable when titles change and avoiding filename restrictions.
 
 Each distinct author adds a file. The generator skips unchanged author pages using their recorded membership and page metadata. It builds the directory from the deduplicated book list and leaves former output files in place when an author disappears.
+
+## ADR 008 · Link standalone catalogs to the source files
+
+The standalone generator hashes the originals for identification and links directly to the selected source for each book. Generated thumbnails and HTML keep the default export small. Full reader previews are opt-in. The original path must remain accessible and is visible in the HTML. The optional server keeps its own storage to serve clients without access to the original filesystem.
+
+The version 2 catalog retains the library name and the digest of each generated page. Restoring the two editable text fields in memory lets the generator verify the remaining HTML against that digest, including pages from version 1. This keeps changes to links or scripts subject to explicit repair.

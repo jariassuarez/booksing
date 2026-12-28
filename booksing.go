@@ -22,6 +22,7 @@ const batchSize = 256
 
 type importer struct {
 	inbox, library, failed *os.Root
+	linkOriginals          bool
 	cfg                    configuration
 	zone                   *time.Location
 	writer                 bookWriter
@@ -234,6 +235,14 @@ func (im *importer) process(file source) (receipt, Book, error) {
 		return rec, Book{}, nil
 	}
 
+	if im.linkOriginals {
+		if parseErr != nil {
+			rec.Failed, rec.Reason = file.path, parseErr.Error()
+			return rec, Book{}, nil
+		}
+		return im.linkBook(file, f, book, cover)
+	}
+
 	dest := im.library
 	if parseErr != nil {
 		dest = im.failed
@@ -245,13 +254,8 @@ func (im *importer) process(file source) (receipt, Book, error) {
 		return rec, Book{}, err
 	}
 	defer dest.Remove(tmp)
-	info, err := f.Stat()
-	if err != nil {
+	if err := im.verifySource(file, f); err != nil {
 		return rec, Book{}, err
-	}
-	current, err := im.inbox.Lstat(file.path)
-	if err != nil || !os.SameFile(current, info) || stamp(info) != file.stamp {
-		return rec, Book{}, fmt.Errorf("source changed during import")
 	}
 	if parseErr != nil {
 		rec.Reason = parseErr.Error()
@@ -260,13 +264,9 @@ func (im *importer) process(file source) (receipt, Book, error) {
 		return rec, Book{}, publish(dest, tmp, rec.Failed, hash)
 	}
 
-	book.Hash, book.Added = hash, info.ModTime().In(im.zone)
 	base := GetBookPath(book.Title, book.Author) + "-" + hash
 	// Keep the storage path stable when identical untitled files have different names.
-	if book.Title == "" {
-		name := filepath.Base(file.path)
-		book.Title = normalizeName(strings.TrimSuffix(name, filepath.Ext(name)), false)
-	}
+	im.identify(&book, file, hash)
 	rec.Hash, rec.Path = hash, base+"."+book.Format
 	if err := publish(dest, tmp, rec.Path, hash); err != nil {
 		return rec, Book{}, err
@@ -294,4 +294,24 @@ func (im *importer) process(file source) (receipt, Book, error) {
 		book.CoverPath = filepath.Join(im.cfg.BookDir, rec.Cover)
 	}
 	return rec, book, nil
+}
+
+func (im *importer) verifySource(file source, f *os.File) error {
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	current, err := im.inbox.Lstat(file.path)
+	if err != nil || !os.SameFile(current, info) || stamp(info) != file.stamp {
+		return fmt.Errorf("source changed during import")
+	}
+	return nil
+}
+
+func (im *importer) identify(book *Book, file source, hash string) {
+	book.Hash, book.Added = hash, time.Unix(0, file.stamp.Modified).In(im.zone)
+	if book.Title == "" {
+		name := filepath.Base(file.path)
+		book.Title = normalizeName(strings.TrimSuffix(name, filepath.Ext(name)), false)
+	}
 }

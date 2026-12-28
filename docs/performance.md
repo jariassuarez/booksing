@@ -2,15 +2,15 @@
 
 ## Standalone HTML library
 
-Three single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 155H, Go 1.27.3 and four workers. Each sample used disposable copies of the 153 EPUB fixtures. Spanish reader pages and alphabetical author pages were enabled and the OS page cache was left enabled. The harness verifies the manifest, book count, author links, preview availability and a full digest audit after timing.
+Three single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 155H, Go 1.27.3 and four workers. Each sample used disposable copies of the 153 EPUB fixtures. The catalog used Spanish, alphabetical author pages and the default links to original files with reader previews disabled. The OS page cache was enabled. After timing, the harness checks the manifest, book counts, author entries, original links, output file types and thumbnail dimensions and runs a full digest audit.
 
 | Scenario | Median | Observed range | Verified outcome |
 | --- | ---: | ---: | --- |
-| First generation | 965.28 ms | 958.13–978.22 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
-| Rerun with one added PDF | 116.24 ms | 102.65–123.80 ms | 153 inputs reused, 146 distinct books |
-| Unchanged rerun | 11.01 ms | 10.16–11.40 ms | 153 inputs reused |
+| First generation | 1539.94 ms | 1537.12–1563.21 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
+| Rerun with one added PDF | 140.05 ms | 130.48–142.23 ms | 153 inputs reused, 146 distinct books |
+| Unchanged rerun | 13.06 ms | 12.38–13.11 ms | 153 inputs reused |
 
-The timer includes folder checks, manifest loading, file discovery, necessary copies, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 .` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 .` three times in separate processes. Large illustrated comics can require substantially more storage and processing time.
+The timer includes folder checks, manifest loading, file discovery, hashing new books, generating thumbnails, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 .` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 .` three times in separate processes. Enabling comic reader pages can require substantially more storage and processing time.
 
 ## Optional server measurements
 
@@ -18,9 +18,9 @@ Five independent single-iteration samples per scenario on Linux amd64, Intel Cor
 
 | Scenario | Median | Observed range | Verified outcome |
 | --- | ---: | ---: | --- |
-| First import into a prepared empty index | 391.97 ms | 384.70–403.24 ms | 153 inputs, 145 indexed documents, 7 exact duplicates and 1 invalid EPUB |
-| Reconnect and load the checkpoint with one new PDF | 142.31 ms | 133.28–173.03 ms | 153 inputs skipped, 1 new document, 146 documents total |
-| Scheduled scan with unchanged inputs | 2.68 ms | 2.60–3.68 ms | 153 inputs skipped, 145 documents total |
+| First import into a prepared empty index | 412.43 ms | 388.31–439.55 ms | 153 inputs, 145 indexed documents, 7 exact duplicates and 1 invalid EPUB |
+| Reconnect and load the checkpoint with one new PDF | 125.35 ms | 110.90–135.41 ms | 153 inputs skipped, 1 new document, 146 documents total |
+| Scheduled scan with unchanged inputs | 2.29 ms | 1.47–3.18 ms | 153 inputs skipped, 145 documents total |
 
 The first import times directory discovery, parsing, hashing, synchronized copies, covers, the confirmed Meilisearch batch and checkpoint publication. Fixture preparation, service startup and initial index creation are outside the timer. The restart scenario includes a new Meilisearch client, index and settings checks, loading the persisted checkpoint, scanning the inbox and rendering the new PDF cover with compiled renderer code already cached. Process launch and HTTP server initialization are outside that measurement. The unchanged scan uses the running importer's in-memory receipts.
 

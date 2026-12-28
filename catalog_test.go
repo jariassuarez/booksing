@@ -21,7 +21,7 @@ func TestOfflineCatalog(t *testing.T) {
 		check(t, os.WriteFile(filepath.Join(input, name), data, 0444))
 	}
 	var log bytes.Buffer
-	args := []string{"-input", input, "-output", output, "-lang", "en"}
+	args := []string{"-input", input, "-output", output, "-lang", "en", "-readers"}
 	command := func(extra ...string) error { log.Reset(); return run(append(args, extra...), &log) }
 	check(t, command())
 	read := func(name string) []byte { return readFile(t, filepath.Join(output, name)) }
@@ -32,9 +32,10 @@ func TestOfflineCatalog(t *testing.T) {
 	}
 	for _, b := range state.Books {
 		html := string(read(b.Detail.Path))
-		if !bytes.Contains(read("index.html"), []byte(b.Detail.Path)) || !strings.Contains(html, `href="../`+b.Path+`" download`) {
+		if !bytes.Contains(read("index.html"), []byte(b.Detail.Path)) {
 			t.Fatal(b.Path)
 		}
+		checkOriginalLink(t, html, filepath.Join(input, b.Path))
 		switch b.Format {
 		case "cbz", "cbr":
 			if len(b.Images) != 3 || !bytes.Equal(read(b.Images[1].Path), pageImage(t, 2)) {
@@ -63,22 +64,23 @@ func TestOfflineCatalog(t *testing.T) {
 		t.Fatal(log.String())
 	}
 
+	checkCompactOutput(t, output, true)
 	b := state.Books[state.Files["book.cbr"].Hash]
 	check(t, os.Remove(filepath.Join(output, b.CoverPath)))
 	check(t, os.Remove(filepath.Join(output, b.Detail.Path)))
-	check(t, os.WriteFile(filepath.Join(output, b.Path), []byte("modified"), 0600))
+	check(t, os.WriteFile(filepath.Join(output, b.Images[1].Path), []byte("modified"), 0600))
 	if command("-audit") == nil || !strings.Contains(log.String(), "3 issue(s)") {
 		t.Fatal(log.String())
 	}
-	if string(read(b.Path)) != "modified" {
+	if string(read(b.Images[1].Path)) != "modified" {
 		t.Fatal("audit changed output")
 	}
 	check(t, command("-repair"))
 	check(t, command("-audit"))
 	backups, err := filepath.Glob(filepath.Join(output, "preserved-*", "*"))
 	check(t, err)
-	if len(backups) != 1 || string(readFile(t, backups[0])) != "modified" || !bytes.Equal(read(b.Path), inputs["book.cbr"]) {
-		t.Fatal("repair did not preserve the damaged copy")
+	if len(backups) != 1 || string(readFile(t, backups[0])) != "modified" || !bytes.Equal(read(b.Images[1].Path), pageImage(t, 2)) {
+		t.Fatal("repair did not preserve the damaged preview")
 	}
 	for name, data := range inputs {
 		if !bytes.Equal(readFile(t, filepath.Join(input, name)), data) {

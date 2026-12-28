@@ -1,6 +1,6 @@
 {{define "head"}}<!doctype html>
 <html lang="{{tr "es" "en"}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.}} · Booksing</title>
+<title>{{.}} · {{libraryName}}</title>
 <style>
 :root{color-scheme:light dark;--paper:#faf9f5;--ink:#172521;--muted:#586860;--rule:#d8dcd5;--accent:#155b47;--wash:#e6eee8}
 @media(prefers-color-scheme:dark){:root{--paper:#17211e;--ink:#f4f3ea;--muted:#b2beb6;--rule:#384b44;--accent:#98dcbd;--wash:#233b32}}
@@ -12,7 +12,7 @@ header nav{margin:0;gap:4px}
 header nav a{padding:9px 13px;border-radius:7px;text-decoration:none;font-weight:550}
 header nav a:hover{background:var(--wash)}
 header nav a[aria-current]{background:var(--accent);color:var(--paper)}
-header strong{font: bold 23px Georgia,serif;letter-spacing:-.7px}
+header strong{font: bold 23px Georgia,serif;letter-spacing:-.7px;overflow-wrap:anywhere}
 a{color:var(--accent);text-underline-offset:4px}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 h1,h2,h3{font-family:Georgia,serif;line-height:1.13;overflow-wrap:anywhere}
@@ -62,7 +62,7 @@ th:first-child{width:45%}th:nth-child(2){width:20%}
 
 {{define "toolbar"}}
 {{$base := ""}}{{if or (eq . "author") (eq . "detail")}}{{$base = "../"}}{{end}}
-<header><strong>Booksing</strong>
+<header><strong>{{libraryName}}</strong>
 <nav aria-label="{{tr "Biblioteca" "Library"}}">
 <a href="{{$base}}index.html"{{if eq . "books"}} aria-current="page"{{end}}>{{tr "Todos los libros" "All books"}}</a>
 <a href="{{$base}}authors.html"{{if eq . "authors"}} aria-current="page"{{else if eq . "author"}} aria-current="true"{{end}}>{{tr "Autores" "Authors"}}</a>
@@ -121,8 +121,8 @@ show()
 <h1>{{.Title}}</h1><h2><a href="../{{authorPath .Author}}">{{authorName .Author}}</a></h2>
 {{if .Series}}<p>{{.Series}} {{if .SeriesIndex}}#{{.SeriesIndex}}{{end}}</p>{{end}}
 <p class="muted">{{.Publisher}} {{if .ISBN}} · ISBN {{.ISBN}}{{end}}</p>
-<nav>{{if eq .Format "pdf"}}<a class="action" href="../{{.Path}}">{{tr "Leer PDF" "Read PDF"}}</a>{{else if or .Text .Images}}<a class="action" href="#read">{{tr "Leer ahora" "Read now"}}</a>{{end}}
-<a href="../{{.Path}}" download>{{tr "Descargar original" "Download original"}}</a></nav>
+<nav><a class="action" href="{{.Original}}">{{if eq .Format "pdf"}}{{tr "Leer PDF" "Read PDF"}}{{else}}{{tr "Abrir original" "Open original"}}{{end}}</a>
+{{if or .Text .Images}}<a href="#read">{{tr "Leer aquí" "Read here"}}</a>{{end}}</nav>
 {{if .Note}}<p class="muted">{{.Note}}</p>{{end}}
 <p class="description">{{.Description}}</p></div></section>
 {{if .Text}}<article class="reader" id="read">{{.Text}}</article>{{end}}

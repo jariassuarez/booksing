@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -36,7 +37,7 @@ type receipt struct {
 // Older indexes recorded PDFs without attempting a cover. A failed render
 // has a reason and should not be retried on every unchanged scan.
 func (r receipt) needsPDFCover() bool {
-	return r.Cover == "" && r.Reason == "" && strings.HasSuffix(r.Path, ".pdf")
+	return r.Hash != "" && r.Cover == "" && r.Reason == "" && strings.EqualFold(filepath.Ext(r.Path), ".pdf")
 }
 
 type scanState struct {
@@ -79,6 +80,9 @@ func (im *importer) loadState(created time.Time) error {
 func (im *importer) present(r receipt) bool {
 	if r.needsPDFCover() {
 		return false
+	}
+	if im.linkOriginals {
+		return r.Cover == "" || regular(im.library, r.Cover, -1)
 	}
 	if r.Failed != "" {
 		return regular(im.failed, r.Failed, r.File.Size)

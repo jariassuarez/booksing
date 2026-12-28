@@ -170,8 +170,8 @@ func BenchmarkMeiliImport(b *testing.B) {
 	}
 }
 
-// BenchmarkCatalog times standalone generation with offline readers enabled.
-// The input copies and audit are outside the timed interval.
+// BenchmarkCatalog times the default linked export. Input preparation,
+// link checks, output inspection and the audit are outside the timed interval.
 func BenchmarkCatalog(b *testing.B) {
 	quietBenchmark(b)
 	for _, scenario := range []string{"First", "Unchanged", "AddOne"} {
@@ -179,7 +179,7 @@ func BenchmarkCatalog(b *testing.B) {
 			for b.Loop() {
 				b.StopTimer()
 				im := fixtureLibrary(b, new(memoryIndex))
-				opt := options{input: im.cfg.ImportDir, output: b.TempDir(), workers: 4, readers: true}
+				opt := options{input: im.cfg.ImportDir, output: b.TempDir(), workers: 4}
 				want := 145
 				if scenario != "First" {
 					check(b, generate(opt, io.Discard))
@@ -195,7 +195,16 @@ func BenchmarkCatalog(b *testing.B) {
 				check(b, err)
 				var state catalogState
 				check(b, json.Unmarshal(readFile(b, filepath.Join(opt.output, catalogManifest)), &state))
-				if len(state.Books) != want || len(state.Files) != want+8 {
+				var rejected, indexed int
+				for _, rec := range state.Files {
+					if rec.Failed != "" {
+						rejected++
+					}
+					if rec.Hash != "" {
+						indexed++
+					}
+				}
+				if len(state.Books) != want || len(state.Files) != want+8 || rejected != 1 || indexed-want != 7 {
 					b.Fatal("incorrect catalog size")
 				}
 				if scenario != "First" && !strings.Contains(log.String(), "153 reused") {
@@ -204,12 +213,18 @@ func BenchmarkCatalog(b *testing.B) {
 				if state.Authors.Path != "authors.html" {
 					b.Fatal("missing author directory")
 				}
+				checkCompactOutput(b, opt.output, false)
 				for _, item := range state.Books {
 					if state.AuthorPages[authorPath(item.Author)].Signature == "" {
 						b.Fatal("missing shelf for", item.Author)
 					}
 					if item.Note != "" {
 						b.Fatal(item.Note)
+					}
+					page := string(readFile(b, filepath.Join(opt.output, item.Detail.Path)))
+					checkOriginalLink(b, page, filepath.Join(opt.input, item.Path))
+					if strings.Contains(page, `id="read"`) || state.Files[item.Path].Hash != item.Hash {
+						b.Fatal("unexpected preview or source", item.Path)
 					}
 				}
 				if scenario == "AddOne" {

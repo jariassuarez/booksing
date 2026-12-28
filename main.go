@@ -110,6 +110,13 @@ func (cfg *configuration) prepare() error {
 			return errors.New("invalid BOOKSING_WEBHOOKURL")
 		}
 	}
+	if err := cfg.prepareScan(); err != nil {
+		return err
+	}
+	return cfg.prepareDirs()
+}
+
+func (cfg *configuration) prepareScan() error {
 	if cfg.MaxSize < 0 || cfg.Workers < 0 || cfg.Workers > 64 {
 		return errors.New("max size must be nonnegative and workers must be between 0 and 64")
 	}
@@ -119,7 +126,7 @@ func (cfg *configuration) prepare() error {
 	for i, lang := range cfg.AcceptedLanguages {
 		cfg.AcceptedLanguages[i] = FixLang(lang)
 	}
-	return cfg.prepareDirs()
+	return nil
 }
 
 func (cfg *configuration) prepareDirs() error {

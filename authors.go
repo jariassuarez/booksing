@@ -126,7 +126,7 @@ func (c *catalog) renderAuthor(entry *authorEntry) (authorRecord, error) {
 	// Hash only metadata already in memory. An unchanged shelf needs one
 	// existence check and no HTML generation or reads of the books themselves.
 	h := sha256.New()
-	fmt.Fprintln(h, version, c.options.lang.text("es", "en"), entry.Name)
+	fmt.Fprintf(h, "%s %s %q %q\n", version, c.options.lang.text("es", "en"), c.options.libraryName, entry.Name)
 	for _, b := range entry.Books {
 		fmt.Fprintln(h, b.Hash, b.Detail.Digest)
 	}

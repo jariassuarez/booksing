@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io"
 	"io/fs"
 	"maps"
@@ -16,6 +17,7 @@ import (
 )
 
 const catalogManifest = ".booksing-catalog.json"
+const catalogVersion = 2
 
 type artifact struct {
 	Path   string
@@ -33,6 +35,7 @@ type catalogItem struct {
 type catalogState struct {
 	Version                int
 	Source, Policy         string
+	LibraryName            string
 	Files                  map[string]receipt
 	Books                  map[string]catalogItem
 	Index, Report, Authors artifact
@@ -45,6 +48,7 @@ type catalog struct {
 	out     io.Writer
 	old     catalogState
 	recheck map[string]bool
+	pages   *template.Template
 }
 
 type fileResult struct{ Name, Status, Reason string }
@@ -59,13 +63,13 @@ func (c *catalog) load(input string) error {
 		if len(entries) != 0 {
 			return errors.New(c.options.lang.text("Elige una carpeta de salida vacía o una biblioteca creada con Booksing.", "Choose an empty output folder or an existing Booksing catalog."))
 		}
-		c.old = catalogState{Version: 1, Source: input}
+		c.old = catalogState{Version: catalogVersion, Source: input}
 		return c.save(c.old)
 	}
 	if err != nil {
 		return err
 	}
-	if !regular(c.root, catalogManifest, -1) || json.Unmarshal(data, &c.old) != nil || c.old.Version != 1 {
+	if !regular(c.root, catalogManifest, -1) || json.Unmarshal(data, &c.old) != nil || (c.old.Version != 1 && c.old.Version != catalogVersion) {
 		return errors.New(c.options.lang.text("No se reconoce el catálogo. Elige otra carpeta de salida.", "Unrecognized catalog. Choose another output folder."))
 	}
 	if c.old.Source != input {
@@ -95,8 +99,8 @@ func (c *catalog) save(state catalogState) error {
 	return c.root.Rename(tmp, catalogManifest)
 }
 
-// write publishes a complete generated file. Only replace a known version
-// of our own output. A user's edits require an explicit repair.
+// write publishes a complete generated file. Keep plain title and header
+// edits unless the library is renamed. All other changes require repair.
 func (c *catalog) write(path string, data []byte, previous string) (artifact, error) {
 	a := artifact{path, fmt.Sprintf("%x", sha256.Sum256(data))}
 	current, err := fileDigest(c.root, path)
@@ -110,7 +114,16 @@ func (c *catalog) write(path string, data []byte, previous string) (artifact, er
 		return a, err
 	}
 	if current != previous || previous == "" {
-		return a, fmt.Errorf(c.options.lang.text("Se ha modificado %q. Usa Reparar para conservar una copia y regenerar el archivo.", "Output %q was modified. Use Repair to keep a copy and regenerate the file."), path)
+		edits, ok := c.pageEdits(path, previous)
+		if !ok {
+			return a, fmt.Errorf(c.options.lang.text("Se ha modificado %q. Usa Reparar para conservar una copia y regenerar el archivo.", "Output %q was modified. Use Repair to keep a copy and regenerate the file."), path)
+		}
+		if c.old.LibraryName == c.options.libraryName {
+			if previous == a.Digest {
+				return a, nil
+			}
+			data = edits.apply(data)
+		}
 	}
 	tmp, _, err := stage(c.root, bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -121,9 +134,13 @@ func (c *catalog) write(path string, data []byte, previous string) (artifact, er
 }
 
 func (c *catalog) build(im *importer) error {
+	c.pages = pageTemplates(c.options.lang, c.options.libraryName)
 	policy := fmt.Sprintf("%d %q %t %s", im.cfg.MaxSize, im.cfg.AcceptedLanguages, c.options.readers, c.options.lang.text("es", "en"))
-	next := catalogState{Version: 1, Source: im.cfg.ImportDir, Policy: policy, Files: map[string]receipt{}, Books: map[string]catalogItem{}}
-	if c.old.Policy == policy {
+	next := catalogState{Version: catalogVersion, Source: im.cfg.ImportDir, Policy: policy, LibraryName: c.options.libraryName,
+		Files: map[string]receipt{}, Books: map[string]catalogItem{}}
+	// Version 1 receipts refer to managed copies. Rebuild links from the
+	// input tree and leave the old books and rejected files untouched.
+	if c.old.Version == catalogVersion && c.old.Policy == policy {
 		im.state.Files = make(map[string]receipt, len(c.old.Files))
 		for name, rec := range c.old.Files {
 			if name == c.options.retry || rec.Hash != "" && rec.Hash == c.old.Files[c.options.retry].Hash || c.recheck[name] || c.recheck[rec.Hash] {
@@ -151,6 +168,12 @@ func (c *catalog) build(im *importer) error {
 			continue
 		}
 		next.Files[res.path] = res.record
+		if hash := res.record.Hash; hash != "" {
+			// Pick the same original as the report, including cached duplicates.
+			if prior, ok := jobs[hash]; !ok || res.path < prior.path {
+				jobs[hash] = res
+			}
+		}
 		if c.options.notify != nil {
 			c.options.update(progress{current: len(next.Files), label: filepath.Base(res.path)})
 		}
@@ -158,21 +181,29 @@ func (c *catalog) build(im *importer) error {
 			cached++
 			continue
 		}
-		status := "Copied"
+		status := "Linked"
 		if res.record.Failed != "" {
 			status = "Rejected"
 		} else if res.record.Hash == "" {
 			status = "Filtered"
 		}
 		fmt.Fprintf(c.out, "[%d] %s  %s  %s\n", len(next.Files), status, res.path, res.record.Reason)
-		if hash := res.record.Hash; hash != "" {
-			if prior, ok := jobs[hash]; !ok || res.path < prior.path {
-				jobs[hash] = res
-			}
-		}
 	}
 	if failures != 0 {
 		return fmt.Errorf(c.options.lang.text("Errores de importación (%d). Revisa %w", "Import errors (%d). Check %w"), failures, firstError)
+	}
+	for hash, res := range jobs {
+		if !res.cached {
+			continue
+		}
+		old := c.old.Books[hash]
+		if old.Path == res.path && c.old.LibraryName == next.LibraryName {
+			next.Books[hash] = old
+			delete(jobs, hash)
+		} else {
+			res.book = old.Book
+			jobs[hash] = res
+		}
 	}
 	if err := c.renderPages(jobs, im, next.Books); err != nil {
 		return err
@@ -196,9 +227,6 @@ func (c *catalog) build(im *importer) error {
 			row.Status = c.options.lang.text("Duplicado", "Duplicate")
 		default:
 			primary[rec.Hash] = true
-			if _, ok := next.Books[rec.Hash]; !ok {
-				next.Books[rec.Hash] = c.old.Books[rec.Hash]
-			}
 			row.Status, row.Reason = c.options.lang.text("Indexado", "Indexed"), next.Books[rec.Hash].Note
 		}
 		report = append(report, row)
@@ -211,8 +239,9 @@ func (c *catalog) build(im *importer) error {
 	if err := c.renderShelves(&next); err != nil {
 		return err
 	}
-	if cached != len(report) || len(report) != len(c.old.Files) || c.old.Policy != policy || next.Index != c.old.Index || next.Report != c.old.Report ||
-		next.Authors != c.old.Authors || !maps.Equal(next.AuthorPages, c.old.AuthorPages) {
+	if c.old.Version != next.Version || c.old.LibraryName != next.LibraryName || c.old.Policy != policy ||
+		cached != len(report) || len(report) != len(c.old.Files) || next.Index != c.old.Index ||
+		next.Report != c.old.Report || next.Authors != c.old.Authors || !maps.Equal(next.AuthorPages, c.old.AuthorPages) {
 		if err := c.save(next); err != nil {
 			return err
 		}
@@ -272,8 +301,13 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 	}
 	check := func(a artifact, hash string) {
 		digest, err := fileDigest(c.root, a.Path)
-		if err == nil && digest == a.Digest {
-			return
+		if err == nil {
+			if digest == a.Digest {
+				return
+			}
+			if _, ok := c.pageEdits(a.Path, a.Digest); ok {
+				return
+			}
 		}
 		issue(a.Path)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -316,7 +350,6 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 		}
 	}
 	for hash, item := range c.old.Books {
-		check(artifact{item.Path, hash}, hash)
 		check(item.Detail, hash)
 		if item.CoverPath != "" {
 			check(artifact{item.CoverPath, item.CoverDigest}, hash)

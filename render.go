@@ -5,7 +5,6 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
-	"os"
 	"path/filepath"
 
 	"github.com/jariassuarez/booksing/v12/comic"
@@ -16,21 +15,17 @@ import (
 //go:embed templates/*.html
 var layouts embed.FS
 
-func pageTemplates(lang uiLanguage) *template.Template {
-	funcs := template.FuncMap{"tr": lang.text, "authorName": lang.authorName, "authorPath": authorPath}
+const defaultLibraryName = "Booksing"
+
+func pageTemplates(lang uiLanguage, name string) *template.Template {
+	funcs := template.FuncMap{"tr": lang.text, "authorName": lang.authorName, "authorPath": authorPath,
+		"libraryName": func() string { return name }}
 	return template.Must(template.New("library").Funcs(funcs).ParseFS(layouts, "templates/*.html"))
 }
 
-var spanishPages = pageTemplates("es")
-var englishPages = pageTemplates("en")
-
 func (c *catalog) html(path, layout string, value any, previous string) (artifact, error) {
-	pages := spanishPages
-	if c.options.lang == "en" {
-		pages = englishPages
-	}
 	var buf bytes.Buffer
-	if err := pages.ExecuteTemplate(&buf, layout, value); err != nil {
+	if err := c.pages.ExecuteTemplate(&buf, layout, value); err != nil {
 		return artifact{}, err
 	}
 	return c.write(path, buf.Bytes(), previous)
@@ -38,26 +33,31 @@ func (c *catalog) html(path, layout string, value any, previous string) (artifac
 
 type detailPage struct {
 	catalogItem
-	Text string
+	Original template.URL
+	Text     string
 }
 
-func (c *catalog) renderItem(res outcome, library *os.Root) (catalogItem, error) {
+func (c *catalog) renderItem(res outcome, im *importer) (catalogItem, error) {
 	item := catalogItem{Book: res.book}
-	item.Path = filepath.ToSlash(filepath.Join("books", res.record.Path))
+	item.Path = res.path
 	if item.Format == "pdf" && !item.HasCover {
 		item.Note = c.options.lang.text("No se pudo generar la portada. Puedes abrir el PDF.", "Cover unavailable. You can still open the PDF.")
 	}
 	if item.HasCover {
-		item.CoverPath = filepath.ToSlash(filepath.Join("books", res.record.Cover))
-		var err error
-		item.CoverDigest, err = fileDigest(c.root, item.CoverPath)
-		if err != nil {
-			return item, err
+		item.CoverPath = res.record.Cover
+		if res.cached {
+			item.CoverDigest = c.old.Books[item.Hash].CoverDigest
+		} else {
+			var err error
+			item.CoverDigest, err = fileDigest(c.root, item.CoverPath)
+			if err != nil {
+				return item, err
+			}
 		}
 	}
 	var text string
 	if c.options.readers && item.Format != "pdf" {
-		file, err := library.Open(res.record.Path)
+		file, err := im.inbox.Open(res.path)
 		if err != nil {
 			return item, err
 		}
@@ -65,7 +65,7 @@ func (c *catalog) renderItem(res outcome, library *os.Root) (catalogItem, error)
 		if item.Format == "epub" {
 			text, err = epub.Text(file, item.Size)
 			if err != nil {
-				item.Note = c.options.lang.text("No hay vista previa. Descarga el EPUB original.", "Text preview unavailable. Download the original EPUB.")
+				item.Note = c.options.lang.text("No hay vista previa. Abre el EPUB original.", "Text preview unavailable. Open the original EPUB.")
 			}
 		} else {
 			archive, err := comic.Open(file, item.Size, item.Format)
@@ -75,7 +75,7 @@ func (c *catalog) renderItem(res outcome, library *os.Root) (catalogItem, error)
 			for n := 1; n <= archive.Pages(); n++ {
 				data, err := archive.Page(n)
 				if err != nil {
-					item.Note = fmt.Sprintf(c.options.lang.text("No se pudo leer la página %d. Descarga el cómic original.", "Page %d could not be decoded. Download the original comic."), n)
+					item.Note = fmt.Sprintf(c.options.lang.text("No se pudo leer la página %d. Abre el cómic original.", "Page %d could not be decoded. Open the original comic."), n)
 					break
 				}
 				name := fmt.Sprintf("images/%s/%05d%s", item.Hash, n, media.ImageExt(data))
@@ -86,8 +86,12 @@ func (c *catalog) renderItem(res outcome, library *os.Root) (catalogItem, error)
 				item.Images = append(item.Images, a)
 			}
 		}
+		if err := im.verifySource(res.source, file); err != nil {
+			return item, err
+		}
 	}
-	detail, err := c.html("pages/"+item.Hash+".html", "detail", detailPage{item, text}, c.old.Books[item.Hash].Detail.Digest)
+	link := originalURL(filepath.Join(im.cfg.ImportDir, res.path))
+	detail, err := c.html("pages/"+item.Hash+".html", "detail", detailPage{item, link, text}, c.old.Books[item.Hash].Detail.Digest)
 	item.Detail = detail
 	return item, err
 }
@@ -107,7 +111,7 @@ func (c *catalog) renderPages(jobs map[string]outcome, im *importer, books map[s
 	for range min(len(jobs), im.cfg.Workers) {
 		go func() {
 			for res := range input {
-				item, err := c.renderItem(res, im.library)
+				item, err := c.renderItem(res, im)
 				output <- result{item, err}
 			}
 		}()

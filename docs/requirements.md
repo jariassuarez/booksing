@@ -1,13 +1,14 @@
 # Requirements and acceptance criteria
 
-The default program opens a desktop window and generates an offline library. Server mode is a separate, optional deployment. Both modes share format readers, copy safeguards and bounded discovery.
+The default program opens a desktop window and generates an offline catalog linked to original books. Server mode is a separate, optional deployment with managed copies. Both modes share format readers, source checks and bounded discovery.
 
 ## Standalone acceptance
 
 - On Windows and Linux x86-64, opening the app must display the Spanish settings window without a console. An English switch changes labels and the generated pages. A background operation must leave the window responsive and prevent overlapping writes. Exercise generation, language switching, incremental updates and integrity errors with `TestDesktop`.
-- Two folder selections must be sufficient. With no service running, the output must contain a searchable index, a report and navigable book pages using local relative links.
+- Two folder selections must be sufficient. Default exports contain HTML, small JPEG covers and a manifest. Never copy input files or rejected books. Open originals via encoded file URLs, including Windows drives and shares. Only save EPUB text and comic pages on request. Verify with `TestLinkedCatalog`, `TestOriginalURL`, `TestDuplicateOriginalLinks` and `TestUpgradeLinkedCatalog`.
+- Use one optional library name for the header and browser tab on every page. Preserve plain text edits to either field through audits and updates. Protect other page content. Verify with `TestLibraryName`, `TestManualPageText` and `TestPageEditsProtectOtherContent`.
 - A rerun with one additional file must reuse unchanged books. Progress and per-file outcomes must distinguish indexed, duplicate, excluded and rejected sources.
-- A read-only audit must detect missing pages, missing covers and changed bytes. Explicit repair must preserve changed output and leave sources intact.
+- A read-only audit must detect missing pages, missing covers and changes outside the editable labels. Explicit repair must preserve damaged output and leave sources intact.
 - Open on all books. The top toolbar must link to an alphabetical author directory. An author link must show only that author's titles, without duplicates. Verify Spanish collation, navigation, incremental changes, file preservation and repair in `TestAuthorDirectory` and `TestAuthorUpdatesAndRepair`.
 - Use page one as the PDF cover. Verify page selection by color, plus thumbnail migration, reuse and repair in `TestOfflineCatalog`, `TestExistingPDFCatalog` and `TestExistingPDFCheckpoint`.
 - Exercise all four formats and unsafe output paths in `TestOfflineCatalog` and `TestOfflineRefusesUnsafeOutput`.

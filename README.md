@@ -1,6 +1,6 @@
 # Booksing
 
-Create an offline HTML library from a folder of EPUB, PDF, CBZ and CBR files. Open Booksing on Windows or Linux, choose two folders and click **Generar HTML**. The window opens in Spanish. Click **English** to switch the interface and generated pages to English. The finished library works directly from disk without a server or internet connection.
+Create a small HTML catalog of your EPUB, PDF, CBZ and CBR files on Windows or Linux. **Booksing links to your originals without copying the books.** Browse the catalog directly from disk and keep the input folder connected to open books. The window opens in Spanish. Click **English** to switch the interface and generated pages to English.
 
 ## Create a library
 
@@ -8,8 +8,11 @@ Download the [Windows executable](https://github.com/jariassuarez/booksing/relea
 
 1. Choose **Carpeta de entrada** (Input folder) and select the folder containing your books. Booksing scans every level of subfolders and skips symbolic links.
 2. Choose **Carpeta de salida** (Output folder). Use a new or empty folder on the first run. Neither folder may contain the other.
-3. Leave the reader option enabled to include EPUB text and comic pages. Click **Generar HTML** (Generate HTML) and follow progress in the window.
-4. Click **Abrir biblioteca** (Open library) to open `index.html` in your browser. **Ver informe** (View report) shows the outcome for each file.
+3. Optionally enter a **Nombre de la biblioteca** (Library name). It replaces Booksing in the header and browser tab of every page. Leave it blank to keep the saved name or use Booksing for a new library.
+4. Leave **Save EPUB text and comic pages** unchecked for a compact catalog. Enabling it can use substantial space, especially for comics. Click **Generar HTML** (Generate HTML).
+5. Click **Abrir biblioteca** (Open library) to open `index.html` in your browser. **Ver informe** (View report) shows the outcome for each file.
+
+**Upgrading an existing library?** Choose a new, empty output folder for the smallest export. Reusing an old folder updates the links in place and leaves previous copies and extracted images on disk. Check that the new links work and that your originals are backed up before removing any older output yourself.
 
 ## Browse by author
 
@@ -21,35 +24,36 @@ Names sort as displayed, using the language selected for the catalog. Each book 
 
 For SMBv2 input, use a share that the operating system has already connected. On Windows choose a mapped drive or enter a UNC path such as `\\server\share\Books`. On Linux select the local mount point. Booksing accepts filesystem paths and leaves network credentials to the OS. A local output folder minimizes network traffic.
 
-Copy the entire output folder to move the readable library. Keep the original folder paths for subsequent updates. To build the executables from source, see [Contributing](CONTRIBUTING.md).
+The catalog uses relative links for navigation and absolute `file:` links to the original books. Opening a book requires access to the same drive, path or share. If you move the input folder, generate a new catalog in an empty output folder. Keep the catalog private because it contains local paths. To build the executables from source, see [Contributing](CONTRIBUTING.md).
 
 | Output | Purpose |
 | --- | --- |
 | `index.html` | Search by title, author, series, publisher, ISBN or language. Filter by format. |
 | `authors.html` and `authors/` | Alphabetical author directory and a separate offline page per author. |
-| `pages/` | A detail page per unique book with a link to the original bytes. EPUBs include a plain-text reader, PDFs use the first page as a cover and open in the browser’s viewer and comics have page navigation. |
-| `books/` | Independent book copies and covers organized by author. |
-| `images/` | Local comic page images when included. |
+| `pages/` | One detail page per unique book with a link to the original file. Optional EPUB text appears here. |
+| `covers/` | Small JPEG thumbnails, including the first page of each readable PDF. |
+| `images/` | Individual comic images only when you enable the reader option. |
 | `report.html` | Filterable per-file results, including duplicates, excluded books and rejected files with reasons. |
-| `failed/` | Copies of malformed inputs for inspection. |
 | `.booksing-catalog.json` | Private generation state for incremental runs and integrity checks. Keep this file with the output. |
 
-Every detail page has **Descargar original** (Download original) for the full book in its original format. PDF covers work even with reader pages disabled. The first PDF may take longer while the embedded renderer initializes. If a cover cannot be created, the title appears instead and the PDF remains available.
+On a detail page, use **Abrir original** (Open original) or **Leer PDF** (Read PDF). Your browser decides how to handle the format and may offer to download the book. The first PDF may take longer while the embedded renderer initializes. If a cover cannot be created, the title appears instead.
 
-**Your originals stay in the input folder.** Booksing writes complete, independent copies and refuses to overwrite conflicting files. Exact duplicates share a catalog entry. Distinct editions with the same title remain separate. Allow space for copies, covers, text and comic images. Use a destination that supports hard links within its own filesystem. Keep an independent backup and run only one writer at a time.
+Exact duplicates share a catalog entry linked to the first path in report order. Distinct editions with the same title remain separate. Rejected files stay in the input folder and appear in the report. Use a destination that supports hard links within its own filesystem for publishing generated files. Keep an independent backup and run only one writer at a time.
 
 ## Add more books
 
-Run the program again with the same folders. A new book gets a new page. Booksing reuses existing copies and detail pages when the relative source path, size, modification time and settings match. It still checks the directory tree and updates the catalog and report. Removed sources disappear from the listing. Existing output copies stay on disk.
+Run the program again with the same folders. Booksing reuses existing metadata and detail pages when the relative source path, size, modification time and settings match. It checks the directory tree and updates the catalog and report. Removed sources disappear from the listing. If a duplicate remains, its link takes over.
 
-Use **Comprobar integridad** (Check integrity) to verify files without changing them. If a generated file is damaged, **Reparar** (Repair) asks for confirmation before setting aside the changed output and rebuilding from verified originals.
+To rename a library, enter a different name and generate again. Enter **Booksing** to restore the default. You can also edit the plain text inside `<title>` or the header’s `<strong>` in an individual HTML file. Those edits survive normal updates and integrity checks. Renaming the library replaces both fields across the catalog.
+
+Use **Comprobar integridad** (Check integrity) to verify files without changing them. If a generated file is damaged, **Reparar** (Repair) asks for confirmation before setting aside the changed output and rebuilding from verified originals. Repair cannot restore a missing original.
 
 ## Optional automation
 
 For scripts, supply both folder paths. Running without arguments opens the desktop window. The following examples use a Go build named `booksing`.
 
 ```sh
-./booksing -input ./my-books -output ./library
+./booksing -input ./my-books -output ./library -name "Family library"
 ./booksing -audit -input ./my-books -output ./library
 ./booksing -retry "History/Volume 2.pdf" -input ./my-books -output ./library
 ./booksing -repair -input ./my-books -output ./library
@@ -58,15 +62,16 @@ For scripts, supply both folder paths. Running without arguments opens the deskt
 | Option | Behavior |
 | --- | --- |
 | `-lang es` or `-lang en` | Select Spanish (default) or English for the generated pages. This setting is independent of the language filter. |
-| `-audit` | Read-only check of indexed sources, managed copies, covers, reader images, book pages, author directory, active author pages, index and report. Reports differences and exits nonzero when any are found. |
+| `-name "Family library"` | Set the header and browser tab name on every page. Omit to keep the saved name. |
+| `-audit` | Read-only check of indexed sources, thumbnails, reader images, book pages, author directory, active author pages, index and report. Reports integrity problems and exits nonzero when any are found. |
 | `-repair` | Explicitly check and regenerate outputs. Changed generated files are set aside under `preserved-*`. Book-specific repairs require a verified source. |
 | `-retry PATH` | Reprocess a known relative input path even when its size and timestamp match. Use the spelling shown in the report. |
-| `-readers=false` | Generate a lighter catalog with metadata and download links. Skip EPUB text and individual comic images. |
+| `-readers` | Include EPUB text and individual comic images. Off by default. |
 | `-languages en,nl` | Limit results to matching metadata languages. By default all languages are included. |
 | `-max-size BYTES` | Skip larger files. The default is unlimited. |
 | `-workers N` | Choose 1–64 workers. Automatic mode uses up to 8. |
 
-An EPUB preview follows the reading order and omits embedded scripts, original layout and illustrations. Download the original for full formatting. Unsupported or encrypted files may be rejected. For edits that preserve file size and modification time, use an audit or an explicit retry. The catalog contains book contents and the manifest includes local paths. Keep the output private.
+An EPUB preview follows the reading order and omits embedded scripts, original layout and illustrations. Open the original for full formatting. Unsupported or encrypted files may be rejected. For edits that preserve file size and modification time, use an audit or an explicit retry.
 
 ## Optional web service
 
