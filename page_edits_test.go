@@ -26,7 +26,7 @@ func TestLibraryName(t *testing.T) {
 	forName := func(name string) {
 		t.Helper()
 		for path, label := range map[string]string{
-			"index.html": "Library", "authors.html": "Authors", "report.html": "Import report",
+			"index.html": "Library", "authors.html": "Authors", "folders.html": "Folders", "report.html": "Import report",
 			authorPath(book.Author): "Ian &amp; Ana", book.Detail.Path: "Sun",
 		} {
 			page := string(readFile(t, filepath.Join(output, path)))
@@ -65,7 +65,8 @@ func TestManualPageText(t *testing.T) {
 	edited := map[string]string{
 		"index.html": "<title>Summer reading</title>", "report.html": "<title>Review</title>",
 		"authors.html": "<strong>People</strong>", authorPath(b.Author): "<strong>Writers</strong>",
-		b.Detail.Path: "<strong>Collection &amp; Co.</strong>",
+		"folders.html": "<strong>Collections</strong>",
+		b.Detail.Path:  "<strong>Collection &amp; Co.</strong>",
 	}
 	for p, change := range edited {
 		page := string(readFile(t, path(p)))

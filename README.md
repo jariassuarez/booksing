@@ -18,11 +18,13 @@ Download the [Windows executable](https://github.com/jariassuarez/booksing/relea
 
 Under **Options**, enable **Buscar actualizaciones en GitHub al iniciar** (Check GitHub for updates at startup). This setting is off by default and is saved for your user account. Booksing checks the [latest stable release](https://github.com/jariassuarez/booksing/releases/latest) when you enable it and each time you open the app. You can keep using the catalog offline.
 
-If a newer version is available, choose **Yes** to download and install it. Booksing verifies the package before replacing the Windows executable or Linux AppImage. Close and reopen Booksing to use the update. Choose **No** to skip it for this session. Unpackaged Linux builds offer to open the release page instead. If your installation folder is read-only, download the new package manually.
+If a newer version is available, choose **Yes** to download and install it. Booksing verifies the package before replacing the Windows executable or Linux AppImage. Close and reopen Booksing to use the update. On Windows, the updater keeps the previous executable beside the new one as `Booksing.exe.previous` until the next update. To roll back, close Booksing, rename the new executable and remove the `.previous` suffix from the backup. Choose **No** to skip it for this session. Unpackaged Linux builds offer to open the release page instead. If your installation folder is read-only, download the new package manually.
 
 ## Browse by folder and filter books
 
-Open **Options** below the search box in `index.html`. Choose **Folder** to see books from a source folder and all its subfolders. For example, selecting `COMICS` includes `COMICS/Marvel` and `COMICS/DC`. Select `COMICS/Marvel` to narrow the results or **Root folder** for files directly inside the input folder. On a book's detail page, click any part of a folder path to browse that folder.
+Choose **Carpetas** (Folders) in the top toolbar. Expand `LITERATURE`, then `BOOKS` or `EPUB`, to see the titles in each folder. Click a title to open its details. Search by folder, title or author to reveal matching branches. The grid icon next to a folder opens its books on the main shelf.
+
+In **Options**, use the arrows to expand or collapse folders. Select a folder name to include that folder and its subfolders. For example, `LITERATURE` includes both `LITERATURE/BOOKS` and `LITERATURE/EPUB`. Choose **Root folder** for files directly inside the input folder. On a book's detail page, click any part of a folder path to browse that folder.
 
 Combine the folder with author, format, language, publisher, series and search terms. The numbers in each list count distinct books on that shelf. In long lists, type in **Filter list** to narrow the choices, then select a value. Sort by title, author, size or page count. Use **Reset filters** to clear the selection and search. Your browser's Back button restores the shelf selection and page.
 
@@ -38,7 +40,9 @@ Names sort as displayed, using the language selected for the catalog. Each book 
 
 Keep **Indexar texto de los PDF** (Index PDF text) enabled and generate the catalog. Open **Buscar en PDF** (Search PDFs) beside the search box. Your folder and author selections carry over. Use **Options** to change them or enable **Frase exacta** (Exact phrase). Type words to find pages containing all of them, or try `«renovación automática»` for consecutive words. Searches ignore case and accents. Click a result to open the original at that page in a browser with PDF page navigation support.
 
-**OCR is off each time you start Booksing.** To include scans, choose **Options → Local OCR for scanned PDFs** in the desktop app and generate again. The desktop packages include RapidOCR and a Latin-script model for languages including Spanish and English. Recognition runs offline on the CPU. Only PDF pages without embedded text go through OCR. Booksing indexes the recognized text and discards the page images. Processing can take time and may miss words, especially with stylized lettering. Check the report for searchable page counts. Turning off PDF indexing also clears the OCR checkbox.
+**OCR is off each time you start Booksing.** To include scans, install Tesseract with Spanish (`spa`) or English (`eng`) language data, or both. Booksing looks for `tesseract` on your `PATH` and also checks `%ProgramFiles%\Tesseract-OCR` on Windows. On Ubuntu, install `tesseract-ocr`, `tesseract-ocr-spa` and `tesseract-ocr-eng`. Regular PDF text indexing works without Tesseract.
+
+Select **Options → Local OCR for scanned PDFs** in the desktop app and generate again. Recognition runs offline on pages without embedded text. Booksing indexes the recognized text and discards the page images. Processing can take time and may miss words or accents. Check the report for searchable page counts. Turning off PDF indexing clears the OCR checkbox.
 
 Search works from disk in a modern browser with gzip decompression support. **The compressed index contains readable document text.** Keep it private. To exclude PDF text, turn off indexing and choose a new output folder. Regenerating leaves unused indexes on disk.
 
@@ -51,6 +55,7 @@ The catalog uses relative links for navigation and absolute `file:` links to the
 | Output | Purpose |
 | --- | --- |
 | `index.html` | Search metadata, browse source folders and combine filters and sorting under Options. |
+| `folders.html` | Expandable source folders with book links, branch counts and search. |
 | `authors.html` and `authors/` | Alphabetical author directory and a separate offline page per author. |
 | `pages/` | One detail page per unique book with a link to the original file. Optional EPUB text appears here. |
 | `pdf-search.html` and `pdf-text/` | Offline PDF search and compressed per-document text indexes with page boundaries. |
@@ -86,12 +91,12 @@ For scripts, supply both folder paths. Running without arguments opens the deskt
 | --- | --- |
 | `-lang es` or `-lang en` | Select Spanish (default) or English for the generated pages. This setting is independent of the language filter. |
 | `-name "Family library"` | Set the header and browser tab name on every page. Omit to keep the saved name. |
-| `-audit` | Read-only check of indexed sources, thumbnails, reader images, book pages, author directory, active author pages, index and report. Reports integrity problems and exits nonzero when any are found. |
+| `-audit` | Read-only check of indexed sources, thumbnails, reader images, book pages, author directory, active author pages, folder directory, index and report. Reports integrity problems and exits nonzero when any are found. |
 | `-repair` | Explicitly check and regenerate outputs. Changed generated files are set aside under `preserved-*`. Book-specific repairs require a verified source. |
 | `-retry PATH` | Reprocess a known relative input path even when its size and timestamp match. Use the spelling shown in the report. |
 | `-readers` | Include EPUB text and individual comic images. Off by default. |
 | `-pdf-text=false` | Skip PDF text indexing and omit the PDF search link. |
-| `-ocr` | Opt into bundled RapidOCR for PDF pages without embedded text. Requires PDF text indexing. |
+| `-ocr` | Use locally installed Tesseract for PDF pages without embedded text. Requires PDF text indexing. |
 | `-languages en,nl` | Limit results to matching metadata languages. By default all languages are included. |
 | `-max-size BYTES` | Skip larger files. The default is unlimited. |
 | `-workers N` | Choose 1–64 workers. Automatic mode uses up to 8. |

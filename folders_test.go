@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -61,7 +62,8 @@ func TestCatalogFolders(t *testing.T) {
 		for _, name := range []string{"index.html", authorPath(item.Author), "pdf-search.html"} {
 			page := read(name)
 			checkFolderFields(t, page, want)
-			if !bytes.Contains(page, []byte(`<details id="options">`)) || !bytes.Contains(page, []byte(`id="folder"`)) {
+			if !bytes.Contains(page, []byte(`<details id="options">`)) || !bytes.Contains(page, []byte(`id="folder-tree"`)) ||
+				!bytes.Contains(page, []byte(`name="folder" value="COMICS/Marvel"><span>Marvel</span>`)) {
 				t.Errorf("missing folder filter on %s", name)
 			}
 		}
@@ -119,6 +121,8 @@ func TestUpgradeFolderMetadata(t *testing.T) {
 	check(t, generate(opt, io.Discard))
 	state := readCatalog(t, output)
 	// Version 2 catalogs can have complete receipts but no folder list.
+	state.FolderDirectory = artifact{}
+	check(t, os.Remove(filepath.Join(output, "folders.html")))
 	for key, item := range state.Books {
 		item.Folders = nil
 		state.Books[key] = item
@@ -138,9 +142,97 @@ func TestUpgradeFolderMetadata(t *testing.T) {
 		}
 	}
 	index := string(readFile(t, filepath.Join(output, "index.html")))
+	if got.FolderDirectory.Path != "folders.html" || !strings.Contains(index, `href="folders.html">Carpetas`) {
+		t.Fatal("missing folder directory after upgrade")
+	}
 	for _, id := range []string{"author", "folder", "format", "publisher", "language", "series", "sort", "reset"} {
 		if !strings.Contains(index, `id="`+id+`"`) {
 			t.Errorf("missing %s option", id)
 		}
 	}
+}
+
+func TestFolderDirectory(t *testing.T) {
+	input, output := t.TempDir(), t.TempDir()
+	opt := options{input: input, output: output, lang: "en"}
+	add := func(path, title string) {
+		t.Helper()
+		file := filepath.Join(input, filepath.FromSlash(path))
+		check(t, os.MkdirAll(filepath.Dir(file), 0755))
+		check(t, os.WriteFile(file, authorComic(t, "Ana", title), 0600))
+	}
+	add("LITERATURE/BOOKS/a.cbz", "Atlas")
+	add("LITERATURE/BOOKS/copy.cbz", "Atlas")
+	add("LITERATURE/EPUB/a.cbz", "Atlas")
+	add("LITERATURE/BOOKS/Volume 2/b.cbz", "Moon")
+	add("SCIENCE/BOOKS/c.cbz", "Stars")
+	add("root.cbz", "Home")
+	check(t, generate(opt, io.Discard))
+	state := readCatalog(t, output)
+	file := filepath.Join(output, "folders.html")
+	page := readFile(t, file)
+	if !bytes.Contains(page, []byte(`href="folders.html" aria-current="page">Folders`)) ||
+		!bytes.Contains(page, []byte(`<span>LITERATURE</span><small>2 books</small>`)) {
+		t.Fatal("missing folder navigation or incorrect distinct parent count")
+	}
+	attr := func(n *html.Node, key string) string {
+		for _, a := range n.Attr {
+			if a.Key == key {
+				return a.Val
+			}
+		}
+		return ""
+	}
+	doc, err := html.Parse(bytes.NewReader(page))
+	check(t, err)
+	links := make(map[string]string)
+	for node := range doc.Descendants() {
+		if attr(node, "class") != "book-link" {
+			continue
+		}
+		var parts []string
+		for parent := range node.Ancestors() {
+			if parent.Data == "details" {
+				parts = append(parts, attr(parent.Parent, "data-path"))
+			}
+		}
+		if len(parts) == 0 || !slices.Equal(parts, folderAncestors(parts[0])) {
+			t.Fatalf("incorrect nesting %q", parts)
+		}
+		if links[parts[0]] != "" {
+			t.Fatal("duplicate book within a folder", parts[0])
+		}
+		links[parts[0]] = attr(node, "href")
+	}
+	want := make(map[string]string)
+	for _, book := range state.Books {
+		for _, path := range book.Folders {
+			want[path] = book.Detail.Path
+		}
+		if !bytes.Contains(readFile(t, filepath.Join(output, book.Detail.Path)), []byte(`href="../folders.html"`)) {
+			t.Fatal("missing folder navigation on book page")
+		}
+	}
+	if len(links) != 5 || !maps.Equal(links, want) {
+		t.Fatalf("unexpected folder membership %v", links)
+	}
+	check(t, os.WriteFile(file, []byte("my edits"), 0600))
+	opt.audit = true
+	if generate(opt, io.Discard) == nil || string(readFile(t, file)) != "my edits" {
+		t.Fatal("audit must report and preserve folder edits")
+	}
+	opt.audit, opt.repair = false, true
+	check(t, generate(opt, io.Discard))
+	if !bytes.Equal(page, readFile(t, file)) {
+		t.Fatal("repair did not restore the folder directory")
+	}
+}
+
+func folderAncestors(path string) []string {
+	paths := []string{path}
+	for strings.Contains(path, "/") {
+		path = path[:strings.LastIndexByte(path, '/')]
+		paths = append(paths, path)
+	}
+	return paths
 }

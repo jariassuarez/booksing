@@ -2,13 +2,13 @@
 
 ## Standalone HTML library
 
-Three single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 155H, Go 1.27.3 and four workers. Each sample used disposable copies of the 153 EPUB fixtures. The catalog used Spanish, folder filters, alphabetical author pages and the default links to original files with reader previews disabled. The OS page cache was enabled. After timing, the harness checks the manifest, source folder memberships, book counts, author entries, original links, output file types and thumbnail dimensions and runs a full digest audit.
+Three single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 155H, Go 1.27.3 and four workers. Each sample used disposable copies of the 153 EPUB fixtures. The catalog used Spanish, an expandable folder directory, folder filters, alphabetical author pages and the default links to original files with reader previews disabled. The OS page cache was enabled. After timing, the harness checks the manifest, source folder memberships, folder links, book counts, author entries, original links, output file types and thumbnail dimensions and runs a full digest audit.
 
 | Scenario | Median | Observed range | Verified outcome |
 | --- | ---: | ---: | --- |
-| First generation | 1558.19 ms | 1534.91–1602.34 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
-| Rerun with one added PDF | 239.81 ms | 231.87–250.00 ms | 153 inputs reused, 146 distinct books |
-| Unchanged rerun | 13.57 ms | 13.32–15.41 ms | 153 inputs reused |
+| First generation | 1493.95 ms | 1476.00–1496.82 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
+| Rerun with one added PDF | 228.66 ms | 214.38–239.97 ms | 153 inputs reused, 146 distinct books |
+| Unchanged rerun | 16.89 ms | 15.79–19.24 ms | 153 inputs reused |
 
 The timer includes folder checks, manifest loading, file discovery, hashing new books, generating thumbnails, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. The standalone sample also indexes one line of embedded PDF text and verifies it after timing. OCR is disabled. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 .` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 .` three times in separate processes. Enabling comic reader pages can require substantially more storage and processing time.
 

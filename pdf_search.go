@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jariassuarez/booksing/v12/internal/pdfcover"
+	"golang.org/x/text/collate"
 )
 
 func (c *catalog) preparePDFSearch() error {
@@ -22,11 +23,11 @@ func (c *catalog) preparePDFSearch() error {
 	}
 	c.pdfMode = "text"
 	if c.options.ocr {
-		ocr, cleanup, err := localOCR(c.options.lang)
+		ocr, languages, err := localOCR(c.options.lang)
 		if err != nil {
 			return err
 		}
-		c.ocr, c.closeOCR, c.pdfMode = ocr, cleanup, ocrMode
+		c.ocr, c.pdfMode = ocr, "ocr-"+languages
 	}
 	return nil
 }
@@ -110,9 +111,10 @@ type pdfDirectory struct {
 	Documents                  []pdfSource
 	Total, IndexedPages, Pages int
 	OCR                        bool
+	Options                    filterOptions
 }
 
-func (c *catalog) renderPDFSearch(books []*catalogItem, next *catalogState) (bool, error) {
+func (c *catalog) renderPDFSearch(books []*catalogItem, next *catalogState, order *collate.Collator) (bool, error) {
 	directory := pdfDirectory{OCR: c.ocr != nil}
 	for _, item := range books {
 		if c.pdfMode == "" || item.Format != "pdf" {
@@ -130,6 +132,9 @@ func (c *catalog) renderPDFSearch(books []*catalogItem, next *catalogState) (boo
 	}
 	if directory.Total == 0 && c.old.PDFSearch.Path == "" {
 		return false, nil
+	}
+	if len(directory.Documents) > 0 {
+		directory.Options = c.options.lang.filters("pdf", books, order)
 	}
 	var err error
 	next.PDFSearch, err = c.html("pdf-search.html", "pdfSearch", directory, c.old.PDFSearch.Digest)

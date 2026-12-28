@@ -19,6 +19,7 @@ type shelf struct {
 	Name, Prefix string
 	Books        []*catalogItem
 	PDFSearch    bool
+	Options      filterOptions
 }
 
 type authorEntry struct {
@@ -65,7 +66,9 @@ func (l uiLanguage) initial(name string) string {
 // Build all lists from the unique catalog items, including reused books.
 func (c *catalog) renderShelves(next *catalogState) error {
 	lang := c.options.lang
-	order := collate.New(language.Make(lang.text("es", "en")), collate.IgnoreCase)
+	locale := language.Make(lang.text("es", "en"))
+	order := collate.New(locale, collate.IgnoreCase)
+	folderOrder := collate.New(locale, collate.IgnoreCase, collate.Numeric)
 	books := make([]*catalogItem, 0, len(next.Books))
 	for _, b := range next.Books {
 		books = append(books, &b)
@@ -93,7 +96,7 @@ func (c *catalog) renderShelves(next *catalogState) error {
 	for path, entry := range byPath {
 		initial := lang.initial(entry.Name)
 		groups[initial] = append(groups[initial], entry)
-		record, err := c.renderAuthor(entry)
+		record, err := c.renderAuthor(entry, folderOrder)
 		if err != nil {
 			return err
 		}
@@ -122,15 +125,20 @@ func (c *catalog) renderShelves(next *catalogState) error {
 	if err != nil {
 		return err
 	}
-	search, err := c.renderPDFSearch(books, next)
+	options := lang.filters("shelf", books, folderOrder)
+	next.FolderDirectory, err = c.html("folders.html", "folders", options.Tree, c.old.FolderDirectory.Digest)
 	if err != nil {
 		return err
 	}
-	next.Index, err = c.html("index.html", "index", shelf{Books: books, PDFSearch: search}, c.old.Index.Digest)
+	search, err := c.renderPDFSearch(books, next, folderOrder)
+	if err != nil {
+		return err
+	}
+	next.Index, err = c.html("index.html", "index", shelf{Books: books, PDFSearch: search, Options: options}, c.old.Index.Digest)
 	return err
 }
 
-func (c *catalog) renderAuthor(entry *authorEntry) (authorRecord, error) {
+func (c *catalog) renderAuthor(entry *authorEntry, order *collate.Collator) (authorRecord, error) {
 	// Hash only metadata already in memory. An unchanged shelf needs one
 	// existence check and no HTML generation or reads of the books themselves.
 	h := sha256.New()
@@ -143,6 +151,7 @@ func (c *catalog) renderAuthor(entry *authorEntry) (authorRecord, error) {
 	if prior.Signature == signature && regular(c.root, entry.Path, -1) {
 		return prior, nil
 	}
-	page, err := c.html(entry.Path, "index", shelf{Name: entry.Name, Prefix: "../", Books: entry.Books}, prior.Digest)
+	options := c.options.lang.filters("author", entry.Books, order)
+	page, err := c.html(entry.Path, "index", shelf{Name: entry.Name, Prefix: "../", Books: entry.Books, Options: options}, prior.Digest)
 	return authorRecord{Digest: page.Digest, Signature: signature}, err
 }

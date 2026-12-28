@@ -9,7 +9,6 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,15 +122,14 @@ func TestOptionalPDFOCR(t *testing.T) {
 
 func TestOCROptIn(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	t.Setenv("ProgramFiles", t.TempDir())
 	input, output := t.TempDir(), t.TempDir()
 	args := []string{"-input", input, "-output", output}
 	if err := run(append(args, "-ocr", "-pdf-text=false"), io.Discard); err == nil {
 		t.Fatal("OCR must require PDF text indexing")
 	}
-	if _, err := fs.Stat(ocrAssets, ocrBundle); err != nil {
-		if err := run(append(args, "-ocr"), io.Discard); err == nil || !strings.Contains(err.Error(), "RapidOCR") {
-			t.Fatal("expected an actionable OCR setup error", err)
-		}
+	if err := run(append(args, "-ocr"), io.Discard); err == nil || !strings.Contains(err.Error(), "Tesseract") {
+		t.Fatal("expected an actionable OCR setup error", err)
 	}
 	entries, err := os.ReadDir(output)
 	check(t, err)
@@ -164,11 +162,10 @@ func scanStream(t testing.TB) string {
 	return fmt.Sprintf("q 180 0 0 240 0 0 cm BI /W 900 /H 1200 /CS /G /BPC 8 /F /DCTDecode ID\n%s\nEI Q\n", data.Bytes())
 }
 
-func TestBundledOCR(t *testing.T) {
-	if _, err := fs.Stat(ocrAssets, ocrBundle); err != nil {
-		t.Skip("run bin/prepare-ocr.sh to exercise the packaged models")
+func TestTesseractOCR(t *testing.T) {
+	if os.Getenv("BOOKSING_TEST_OCR") != "1" {
+		t.Skip("set BOOKSING_TEST_OCR=1 with Spanish and English Tesseract data installed")
 	}
-	t.Setenv("PATH", t.TempDir())
 	input, output := t.TempDir(), t.TempDir()
 	original := pdfStreams("Scan", "BT /F1 10 Tf 8 180 Td (Original text) Tj ET", scanStream(t))
 	check(t, os.WriteFile(filepath.Join(input, "scan.pdf"), original, 0600))
@@ -183,6 +180,9 @@ func TestBundledOCR(t *testing.T) {
 		t.Fatalf("unexpected embedded text %q", got)
 	}
 	item := index("-ocr")
+	if mode := readCatalog(t, output).PDFMode; mode != "ocr-spa+eng" {
+		t.Fatalf("unexpected Tesseract language order %q", mode)
+	}
 	got := readPDFIndex(t, output, item)
 	if len(got) != 2 || got[0] != "Original text" || !strings.Contains(got[1], "Searchable books") ||
 		!strings.Contains(got[1], "renovación automática") || item.IndexedPages != 2 {

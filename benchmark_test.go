@@ -215,11 +215,15 @@ func BenchmarkCatalog(b *testing.B) {
 				if scenario != "First" && !strings.Contains(log.String(), "153 reused") {
 					b.Fatal("unexpected reprocessing")
 				}
-				if state.Authors.Path != "authors.html" {
-					b.Fatal("missing author directory")
+				if state.Authors.Path != "authors.html" || state.FolderDirectory.Path != "folders.html" {
+					b.Fatal("missing author or folder directory")
 				}
+				folders := string(readFile(b, filepath.Join(opt.output, state.FolderDirectory.Path)))
 				checkCompactOutput(b, opt.output, false)
 				for _, item := range state.Books {
+					if strings.Count(folders, `href="`+item.Detail.Path+`"`) != len(item.Folders) {
+						b.Fatal("incorrect folder links for", item.Title)
+					}
 					if state.AuthorPages[authorPath(item.Author)].Signature == "" {
 						b.Fatal("missing shelf for", item.Author)
 					}

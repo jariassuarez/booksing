@@ -2,12 +2,6 @@
 
 package main
 
-import (
-	"embed"
-	"os/exec"
-)
-
-//go:embed ocr/linux
-var ocrAssets embed.FS
+import "os/exec"
 
 func configureOCR(*exec.Cmd) {}

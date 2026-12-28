@@ -1,4 +1,4 @@
-{{define "pdfSearch"}}{{template "head" (tr "Buscar en PDF" "Search PDFs")}}
+{{define "pdfSearch"}}{{template "filterHead" (tr "Buscar en PDF" "Search PDFs")}}
 {{template "toolbar" "search"}}
 <main class="pdfsearch">
 <h1>{{tr "Buscar en PDF" "Search PDFs"}}</h1>
@@ -10,7 +10,7 @@
 <input type="search" id="query" aria-label="{{tr "Buscar dentro de los PDF" "Search inside PDFs"}}" placeholder="{{tr "Palabras o «frase exacta»" "Words or “exact phrase”"}}" required autofocus>
 <button class="action" type="submit">{{tr "Buscar" "Search"}}</button>
 </div>
-{{template "options" "pdf"}}
+{{template "options" .Options}}
 </form>
 <p id="status" role="status">{{tr "Ejemplo" "Example"}} · {{tr "«renovación automática»" "“automatic renewal”"}}</p>
 <section id="matches"></section>

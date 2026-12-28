@@ -2,28 +2,26 @@
 
 ## Local checks
 
-Run these commands from the repository root. The desktop generator embeds the HTML templates, the application icon, Tk and any prepared OCR bundle for the target. Builds require Go 1.25 or newer. The web build steps apply to optional server releases. Go tests use temporary directories and do not require a live search service by default.
+Run these commands from the repository root. The desktop generator embeds the HTML templates, the application icon and Tk. Builds require Go 1.25 or newer. The web build steps apply to optional server releases. Go tests use temporary directories and do not require a live search service by default.
 
 ```sh
 gofmt -l *.go epub/*.go comic/*.go internal/*/*.go
-go generate .
 go mod tidy -diff
 go vet ./...
-(cd internal/ocrworker && go mod tidy -diff && CGO_ENABLED=0 go vet ./...)
 go test -race ./...
 (cd web && bun install --frozen-lockfile && bun run typecheck && bun run generate)
 go build -o booksing .
 ```
 
-On Linux x86-64, `go generate .` runs `bin/prepare-ocr.sh`. It needs curl, GNU tar, sha256sum and zip. It fetches pinned runtime and model files, verifies their SHA-256 digests, builds the worker in its own Go module with CGO disabled and creates `ocr/linux/bundle.zip`. Run `bin/prepare-ocr.sh windows` to prepare a Windows build. The generated ZIP files are ignored by Git. A plain Go build from a clean checkout supports all features except OCR. The worker and models are required for `TestBundledOCR`, which uses a generated bilingual scan. When changing models or recognition settings, update `ocrMode` and verify the actual recognized text.
+Run `bin/build-desktop.sh` on Linux x86-64 with curl and squashfs-tools installed. It creates `dist/Booksing-x86_64.AppImage`, `dist/Booksing.exe` and `dist/SHA256SUMS`. To supply the pinned AppImage Type 2 runtime offline, set `APPIMAGE_RUNTIME` to its local path. Check the upstream digest when updating the runtime. The script runs the AppImage in extraction mode and checks its version against `VERSION`. The Windows build uses `-H=windowsgui` to avoid opening a console. For a native Windows build in PowerShell, run `go build -ldflags="-s -w -H=windowsgui" -o Booksing.exe .`.
 
-Run `bin/build-desktop.sh` on Linux x86-64 with the above tools and squashfs-tools installed. It prepares both OCR bundles and creates `dist/Booksing-x86_64.AppImage`, `dist/Booksing.exe` and `dist/SHA256SUMS`. For offline packaging, populate both Go module caches, set `BOOKSING_OCR_CACHE` to a directory of previously verified inputs (default `dist/ocr-cache`) and set `APPIMAGE_RUNTIME` to the pinned Type 2 runtime. Check the upstream digest when updating the runtime. The script runs the AppImage in extraction mode and checks its version against `VERSION`. The Windows build uses `-H=windowsgui` to avoid opening a console. For a native build with the prepared Windows bundle, run `go build -ldflags="-s -w -H=windowsgui" -o Booksing.exe .` in PowerShell.
+With local Tesseract and both Spanish and English language data installed, run `BOOKSING_TEST_OCR=1 go test -count=1 -run '^TestTesseractOCR$' .` to verify bilingual scan recognition and index reuse.
 
 With a graphical display, run `BOOKSING_TEST_GUI=1 go test -count=1 -run '^TestDesktop$' .` or prefix the command with `xvfb-run -a env` on headless Linux. Before shipping, check both desktop builds with the folder dialogs and default browser on their target platforms.
 
 ### Offline browser checks
 
-Generate a catalog with a book in `COMICS/Marvel`, a duplicate in `LITERATURE`, another book in `COMICS PLUS` and a book at the root. Open `index.html` from disk. Verify that selecting `COMICS` includes the nested book once and excludes `COMICS PLUS`. Combine author, format and metadata filters, try a sort order and open a detail page. Verify Back restores the selection and that the folder links select the correct paths. Check the folder and author selection on the PDF search page, including a folder with no indexed PDFs. Repeat on a narrow screen and verify that Reset filters restores the entire shelf.
+Generate a catalog with a book in `COMICS/Marvel`, a duplicate in `LITERATURE`, another book in `COMICS PLUS` and a book at the root. Open `index.html` from disk. In **Folders**, expand `COMICS` and `Marvel`, open the book and go Back. Check that the open branches return and that a search reveals matching books and their ancestors. Use the grid icon to open the corresponding shelf. In **Options**, check that expanding a branch preserves the current filter and selecting `COMICS` includes the nested book once and excludes `COMICS PLUS`. Combine author, format and metadata filters, try a sort order and open a detail page. Verify Back restores the selection and that the folder links select the correct paths. Check the folder and author selection on the PDF search page, including a folder with no indexed PDFs. Repeat on a narrow screen and verify that Reset filters restores the entire shelf.
 
 Run `BOOKSING_TEST_RELEASE=1 go test -count=1 -run '^TestLiveRelease$' .` to verify both packages from the latest public GitHub release. The test installs into temporary files without executing the downloads. Retain the asset names and publish stable tags in `vMAJOR.MINOR.PATCH` format.
 

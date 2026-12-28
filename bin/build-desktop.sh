@@ -17,8 +17,6 @@ fi
 echo "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  $runtime" | sha256sum --check
 
 export CGO_ENABLED=0 GOARCH=amd64
-bin/prepare-ocr.sh windows
-bin/prepare-ocr.sh linux
 GOOS=windows go build -trimpath -ldflags="-s -w -H=windowsgui" -o "$work/Booksing.exe" .
 GOOS=linux go build -trimpath -ldflags="-s -w" -o "$app/usr/bin/booksing" .
 cp includes/booksing.desktop "$app/"

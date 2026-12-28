@@ -182,8 +182,7 @@ func (u updater) install(update *availableUpdate) error {
 	return root.Rename(tmp, name)
 }
 
-// Windows allows a running program to be renamed but may keep it locked
-// against deletion until exit. Keep at most one previous Booksing executable.
+// Keep the previous Windows executable for manual rollback until the next update.
 func replaceWindowsApp(root *os.Root, name, tmp string) error {
 	previous := name + ".previous"
 	if info, err := root.Lstat(previous); err == nil {
@@ -209,6 +208,5 @@ func replaceWindowsApp(root *os.Root, name, tmp string) error {
 		}
 		return err
 	}
-	_ = root.Remove(previous)
 	return nil
 }

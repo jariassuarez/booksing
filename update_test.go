@@ -105,7 +105,14 @@ func TestUpdateDownload(t *testing.T) {
 			}
 			entries, err := os.ReadDir(filepath.Dir(u.target))
 			check(t, err)
-			if len(entries) != 1 {
+			want := 1
+			if name == windowsAsset {
+				want++
+				if string(readFile(t, u.target+".previous")) != "current" {
+					t.Fatal("missing original executable for rollback")
+				}
+			}
+			if len(entries) != want {
 				t.Fatal("leftover downloads", entries)
 			}
 		})

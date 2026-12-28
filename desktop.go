@@ -155,7 +155,7 @@ func newDesktop() *desktop {
 		d.optionsLabel()
 	}))
 	translate(d.index.Window, "Indexar texto de los PDF", "Index PDF text")
-	translate(d.scans.Window, "OCR local para PDF escaneados (más lento)", "Local OCR for scanned PDFs (slower)")
+	translate(d.scans.Window, "OCR local para PDF escaneados (requiere Tesseract)", "Local OCR for scanned PDFs (requires Tesseract)")
 	place(d.index, 4, 0, 2, "w", 2)
 	place(d.scans, 5, 0, 2, "w", 2)
 	d.controls = append(d.controls, d.optionsButton.Window, d.index.Window, d.scans.Window)

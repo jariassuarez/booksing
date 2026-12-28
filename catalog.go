@@ -53,19 +53,19 @@ type catalogState struct {
 	Files                  map[string]receipt
 	Books                  map[string]catalogItem
 	Index, Report, Authors artifact
+	FolderDirectory        artifact
 	AuthorPages            map[string]authorRecord `json:",omitempty"`
 }
 
 type catalog struct {
-	root     *os.Root
-	options  options
-	out      io.Writer
-	old      catalogState
-	recheck  map[string]bool
-	pages    *template.Template
-	pdfMode  string
-	ocr      pdfcover.OCR
-	closeOCR func()
+	root    *os.Root
+	options options
+	out     io.Writer
+	old     catalogState
+	recheck map[string]bool
+	pages   *template.Template
+	pdfMode string
+	ocr     pdfcover.OCR
 }
 
 type fileResult struct{ Name, Status, Reason string }
@@ -221,7 +221,8 @@ func (c *catalog) build(im *importer) error {
 			continue
 		}
 		old := c.old.Books[hash]
-		if old.Path == res.path && slices.Equal(old.Folders, res.folders) && c.old.LibraryName == next.LibraryName &&
+		// Refresh the toolbar once when upgrading a catalog without a folder directory.
+		if c.old.FolderDirectory.Path != "" && old.Path == res.path && slices.Equal(old.Folders, res.folders) && c.old.LibraryName == next.LibraryName &&
 			(old.Format != "pdf" || c.old.PDFMode == next.PDFMode) {
 			next.Books[hash] = old
 			delete(jobs, hash)
@@ -268,7 +269,7 @@ func (c *catalog) build(im *importer) error {
 		return err
 	}
 	if c.old.Version != next.Version || c.old.LibraryName != next.LibraryName || c.old.Policy != policy ||
-		c.old.PDFMode != next.PDFMode || c.old.PDFSearch != next.PDFSearch ||
+		c.old.PDFMode != next.PDFMode || c.old.PDFSearch != next.PDFSearch || c.old.FolderDirectory != next.FolderDirectory ||
 		len(jobs) != 0 || cached != len(report) || len(report) != len(c.old.Files) || next.Index != c.old.Index ||
 		next.Report != c.old.Report || next.Authors != c.old.Authors || !maps.Equal(next.AuthorPages, c.old.AuthorPages) {
 		if err := c.save(next); err != nil {
@@ -375,6 +376,9 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 	}
 	if c.old.Authors.Path != "" {
 		check(c.old.Authors, "")
+	}
+	if c.old.FolderDirectory.Path != "" {
+		check(c.old.FolderDirectory, "")
 	}
 	for path, page := range c.old.AuthorPages {
 		if page.Signature != "" {

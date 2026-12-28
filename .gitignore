@@ -27,6 +27,3 @@ pkged.go
 /failed/
 /import/
 /meili_data/
-
-# Generated native OCR bundles
-/ocr/*/bundle.zip
