@@ -54,6 +54,7 @@ type catalogState struct {
 	Books                  map[string]catalogItem
 	Index, Report, Authors artifact
 	FolderDirectory        artifact
+	Assets                 []artifact              `json:",omitempty"`
 	AuthorPages            map[string]authorRecord `json:",omitempty"`
 }
 
@@ -159,13 +160,22 @@ func (c *catalog) build(im *importer) error {
 	// input tree and leave the old books and rejected files untouched.
 	if c.old.Version == catalogVersion && c.old.Policy == policy {
 		im.state.Files = make(map[string]receipt, len(c.old.Files))
+		// Duplicates share all output artifacts, including the thumbnail.
+		present := make(map[string]bool, len(c.old.Books))
 		for name, rec := range c.old.Files {
 			if name == c.options.retry || rec.Hash != "" && rec.Hash == c.old.Files[c.options.retry].Hash || c.recheck[name] || c.recheck[rec.Hash] {
 				continue
 			}
 			if rec.Hash != "" {
-				item, ok := c.old.Books[rec.Hash]
-				if !ok || !regular(c.root, item.Detail.Path, -1) || item.PDFText != nil && !regular(c.root, item.PDFText.Path, -1) {
+				valid, checked := present[rec.Hash]
+				if !checked {
+					item, ok := c.old.Books[rec.Hash]
+					valid = ok && regular(c.root, item.Detail.Path, -1) &&
+						(item.PDFText == nil || regular(c.root, item.PDFText.Path, -1)) &&
+						(!item.HasCover || regular(c.root, item.CoverPath, -1))
+					present[rec.Hash] = valid
+				}
+				if !valid {
 					continue
 				}
 			}
@@ -221,8 +231,8 @@ func (c *catalog) build(im *importer) error {
 			continue
 		}
 		old := c.old.Books[hash]
-		// Refresh the toolbar once when upgrading a catalog without a folder directory.
-		if c.old.FolderDirectory.Path != "" && old.Path == res.path && slices.Equal(old.Folders, res.folders) && c.old.LibraryName == next.LibraryName &&
+		// Rewrite legacy inline pages once to point at the shared assets.
+		if len(c.old.Assets) > 0 && old.Path == res.path && slices.Equal(old.Folders, res.folders) && c.old.LibraryName == next.LibraryName &&
 			(old.Format != "pdf" || c.old.PDFMode == next.PDFMode) {
 			next.Books[hash] = old
 			delete(jobs, hash)
@@ -230,11 +240,21 @@ func (c *catalog) build(im *importer) error {
 			res.book = old.Book
 		}
 	}
+	if err := c.renderAssets(&next); err != nil {
+		return err
+	}
 	if err := c.renderPages(jobs, im, next.Books); err != nil {
 		return err
 	}
 	names := make([]string, 0, len(next.Files))
-	for name := range next.Files {
+	for name, rec := range next.Files {
+		if item := next.Books[rec.Hash]; item.Format == "pdf" {
+			rec.Cover, rec.Reason = item.CoverPath, ""
+			if !item.HasCover {
+				rec.Reason = "PDF cover unavailable"
+			}
+			next.Files[name] = rec
+		}
 		names = append(names, name)
 	}
 	slices.Sort(names)
@@ -268,7 +288,7 @@ func (c *catalog) build(im *importer) error {
 	if err := c.renderShelves(&next); err != nil {
 		return err
 	}
-	if c.old.Version != next.Version || c.old.LibraryName != next.LibraryName || c.old.Policy != policy ||
+	if c.old.Version != next.Version || c.old.LibraryName != next.LibraryName || c.old.Policy != policy || !slices.Equal(c.old.Assets, next.Assets) ||
 		c.old.PDFMode != next.PDFMode || c.old.PDFSearch != next.PDFSearch || c.old.FolderDirectory != next.FolderDirectory ||
 		len(jobs) != 0 || cached != len(report) || len(report) != len(c.old.Files) || next.Index != c.old.Index ||
 		next.Report != c.old.Report || next.Authors != c.old.Authors || !maps.Equal(next.AuthorPages, c.old.AuthorPages) {
@@ -371,6 +391,9 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 	}
 	check(c.old.Index, "")
 	check(c.old.Report, "")
+	for _, asset := range c.old.Assets {
+		check(asset, "")
+	}
 	if c.old.PDFSearch.Path != "" {
 		check(c.old.PDFSearch, "")
 	}

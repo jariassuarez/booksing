@@ -14,13 +14,16 @@ import (
 	"github.com/jariassuarez/booksing/v12/internal/media"
 )
 
-//go:embed templates/*.html
+//go:embed templates/*.html templates/catalog.css templates/booksing.js
 var layouts embed.FS
 
 const defaultLibraryName = "Booksing"
 
 func pageTemplates(lang uiLanguage, name string) *template.Template {
 	funcs := template.FuncMap{"tr": lang.text, "authorName": lang.authorName, "authorPath": authorPath,
+		"header": func(title, prefix string) any {
+			return struct{ Title, Prefix string }{title, prefix}
+		},
 		"breadcrumbs": lang.breadcrumbs,
 		"folderJSON": func(folders []string) (string, error) {
 			data, err := json.Marshal(folders)
@@ -28,6 +31,30 @@ func pageTemplates(lang uiLanguage, name string) *template.Template {
 		},
 		"libraryName": func() string { return name }}
 	return template.Must(template.New("library").Funcs(funcs).ParseFS(layouts, "templates/*.html"))
+}
+
+// Shared files are owned and audited just like the generated pages. Never
+// replace an unrelated file in an existing output directory.
+func (c *catalog) renderAssets(next *catalogState) error {
+	for _, file := range []string{"catalog.css", "booksing.js"} {
+		data, err := layouts.ReadFile("templates/" + file)
+		if err != nil {
+			return err
+		}
+		path := "assets/" + file
+		var before string
+		for _, old := range c.old.Assets {
+			if old.Path == path {
+				before = old.Digest
+			}
+		}
+		a, err := c.write(path, data, before)
+		if err != nil {
+			return err
+		}
+		next.Assets = append(next.Assets, a)
+	}
+	return nil
 }
 
 type folderLink struct{ Name, Path string }
@@ -63,10 +90,11 @@ type detailPage struct {
 func (c *catalog) renderItem(res *catalogJob, im *importer) (catalogItem, error) {
 	item := catalogItem{Book: res.book, Folders: res.folders}
 	item.Path = res.path
-	if item.Format == "pdf" && !item.HasCover {
-		item.Note = c.options.lang.text("No se pudo generar la portada. Puedes abrir el PDF.", "Cover unavailable. You can still open the PDF.")
-	}
-	if item.HasCover {
+	if item.Format == "pdf" {
+		if err := c.renderPDF(&item, res.outcome, im); err != nil {
+			return item, err
+		}
+	} else if item.HasCover {
 		item.CoverPath = res.record.Cover
 		if res.cached {
 			item.CoverDigest = c.old.Books[item.Hash].CoverDigest
@@ -79,12 +107,7 @@ func (c *catalog) renderItem(res *catalogJob, im *importer) (catalogItem, error)
 		}
 	}
 	var text string
-	if c.pdfMode != "" && item.Format == "pdf" {
-		if err := c.indexPDF(&item, res.outcome, im); err != nil {
-			return item, err
-		}
-	}
-	if c.options.readers && item.Format != "pdf" {
+	if c.options.readers && (item.Format == "epub" || item.Format == "cbz" || item.Format == "cbr") {
 		file, err := im.inbox.Open(res.path)
 		if err != nil {
 			return item, err
@@ -130,6 +153,7 @@ func (c *catalog) renderPages(jobs map[string]*catalogJob, im *importer, books m
 	if len(jobs) == 0 {
 		return nil
 	}
+	c.options.update(progress{total: len(jobs)})
 	type result struct {
 		item catalogItem
 		err  error

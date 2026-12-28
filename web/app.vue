@@ -3,7 +3,7 @@ interface Book {
   Hash: string
   Title: string
   Author: string
-  Format: 'epub' | 'pdf' | 'cbz' | 'cbr'
+  Format: 'epub' | 'pdf' | 'cbz' | 'cbr' | 'docx' | 'xlsx' | 'xlsm' | 'xls'
   Pages: number
   Description: string
   CoverPath: string
@@ -116,7 +116,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <UButton color="gray" :loading="loading" @click="refresh++; message = ''">Refresh</UButton>
         <label class="relative rounded-md bg-emerald-700 text-white text-sm font-medium px-4 py-2 focus-within:ring-2">
           {{ uploading ? 'Uploading…' : 'Add book' }}
-          <input type="file" class="absolute inset-0 w-full opacity-0 cursor-pointer" accept=".epub,.pdf,.cbz,.cbr"
+          <input type="file" class="absolute inset-0 w-full opacity-0 cursor-pointer" accept=".epub,.pdf,.cbz,.cbr,.docx,.xlsx,.xlsm,.xls"
             :disabled="uploading" @change="upload">
         </label>
       </div>
@@ -134,7 +134,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     </nav>
     <p v-if="failed" role="alert">Search unavailable. Try refreshing the library.</p>
     <p v-else-if="!books.length && !loading" class="text-center py-16">
-      {{ search || offset ? 'No books found.' : 'Add an EPUB, PDF, CBZ or CBR to start your library.' }}
+      {{ search || offset ? 'No books found.' : 'Add an EPUB, PDF, comic, Word document or Excel workbook to start your library.' }}
     </p>
     <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
       <button v-for="book in books" :key="book.Hash" type="button" @click="details(book)"

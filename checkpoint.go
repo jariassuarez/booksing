@@ -82,7 +82,8 @@ func (im *importer) present(r receipt) bool {
 		return false
 	}
 	if im.linkOriginals {
-		return r.Cover == "" || regular(im.library, r.Cover, -1)
+		// Standalone generation validates shared artifacts once per digest.
+		return true
 	}
 	if r.Failed != "" {
 		return regular(im.failed, r.Failed, r.File.Size)

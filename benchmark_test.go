@@ -220,6 +220,7 @@ func BenchmarkCatalog(b *testing.B) {
 				}
 				folders := string(readFile(b, filepath.Join(opt.output, state.FolderDirectory.Path)))
 				checkCompactOutput(b, opt.output, false)
+				checkShelf(b, opt.output, "index.html", "", state.Books)
 				for _, item := range state.Books {
 					if strings.Count(folders, `href="`+item.Detail.Path+`"`) != len(item.Folders) {
 						b.Fatal("incorrect folder links for", item.Title)

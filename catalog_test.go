@@ -155,3 +155,38 @@ func TestExistingPDFCatalog(t *testing.T) {
 		t.Fatal("source changed")
 	}
 }
+
+func TestSharedAssets(t *testing.T) {
+	input, output := t.TempDir(), t.TempDir()
+	check(t, os.WriteFile(filepath.Join(input, "stories.cbz"), makeZIP(t, comicEntries(t)), 0600))
+	args := []string{"-input", input, "-output", output}
+	check(t, run(args, io.Discard))
+	state := readCatalog(t, output)
+	if len(state.Assets) != 2 {
+		t.Fatal(state.Assets)
+	}
+	script := filepath.Join(output, "assets", "booksing.js")
+	css := filepath.Join(output, "assets", "catalog.css")
+	check(t, os.WriteFile(script, []byte("modified"), 0600))
+	check(t, os.Remove(css))
+	if run(append(args, "-audit"), io.Discard) == nil || run(args, io.Discard) == nil {
+		t.Fatal("modified shared files should require repair")
+	}
+	if string(readFile(t, script)) != "modified" {
+		t.Fatal("modified script was overwritten")
+	}
+	check(t, run(append(args, "-repair"), io.Discard))
+	check(t, run(append(args, "-audit"), io.Discard))
+	backup, err := filepath.Glob(filepath.Join(output, "preserved-*", "booksing.js"))
+	check(t, err)
+	if len(backup) != 1 || string(readFile(t, backup[0])) != "modified" {
+		t.Fatal("missing backup", backup)
+	}
+	for _, file := range []string{css, script} {
+		want, err := layouts.ReadFile("templates/" + filepath.Base(file))
+		check(t, err)
+		if !bytes.Equal(readFile(t, file), want) {
+			t.Fatal(file)
+		}
+	}
+}

@@ -43,6 +43,9 @@ func TestUploadAndRead(t *testing.T) {
 		"pdf": makePDF(""), "epub": readFile(t, "testdata/import/gutenberg/pg11.epub"),
 		"cbz": makeZIP(t, comicEntries(t)), "cbr": makeRAR(comicEntries(t)),
 	}
+	for format, data := range officeFiles(t) {
+		files[format] = data
+	}
 	for format, data := range files {
 		w := postBook(t, h, "My Book."+format, data)
 		if w.Code != 202 {
@@ -52,16 +55,16 @@ func TestUploadAndRead(t *testing.T) {
 	if len(im.wake) != 1 {
 		t.Fatal("uploads should schedule one scan")
 	}
-	if s := im.refresh(); s != (scanStats{Indexed: 4}) {
+	if s := im.refresh(); s != (scanStats{Indexed: len(files)}) {
 		t.Fatal(s)
 	}
-	if w := request(h, "/api/count"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"total":4}` {
+	if w := request(h, "/api/count"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != fmt.Sprintf(`{"total":%d}`, len(files)) {
 		t.Fatal(w)
 	}
 	w := request(h, "/api/search?q=My%20Book")
 	var result SearchResult
 	check(t, json.Unmarshal(w.Body.Bytes(), &result))
-	if result.Total != 4 || len(result.Items) != 4 || strings.Contains(w.Body.String(), im.cfg.BookDir) {
+	if int(result.Total) != len(files) || len(result.Items) != len(files) || strings.Contains(w.Body.String(), im.cfg.BookDir) {
 		t.Fatal(w.Body)
 	}
 	for _, book := range result.Items {
@@ -72,7 +75,7 @@ func TestUploadAndRead(t *testing.T) {
 			}
 			read := "/api/read?hash=" + book.Hash
 			switch book.Format {
-			case "epub":
+			case "epub", "docx", "xlsx", "xlsm", "xls":
 				if got := request(h, read).Code; got != 415 {
 					t.Fatal(got)
 				}

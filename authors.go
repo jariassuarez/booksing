@@ -22,6 +22,47 @@ type shelf struct {
 	Options      filterOptions
 }
 
+const shelfPageSize = 36
+
+func (s shelf) FirstPage() []*catalogItem {
+	return s.Books[:min(len(s.Books), shelfPageSize)]
+}
+
+// Only send the metadata needed to search and render later pages. The
+// template encodes it in a non-executable JSON script with HTML escaping.
+type shelfRecord struct {
+	Title string `json:"title"`
+	Href  string `json:"href"`
+	Cover string `json:"cover,omitempty"`
+	Data  struct {
+		Kind      string   `json:"kind"`
+		ISBN      string   `json:"isbn,omitempty"`
+		Author    string   `json:"author"`
+		Folders   []string `json:"folders"`
+		Language  string   `json:"language,omitempty"`
+		Publisher string   `json:"publisher,omitempty"`
+		Series    string   `json:"series,omitempty"`
+		Size      int64    `json:"size"`
+		Pages     int      `json:"pages"`
+	} `json:"dataset"`
+}
+
+func (s shelf) More() []shelfRecord {
+	rest := s.Books[len(s.FirstPage()):]
+	records := make([]shelfRecord, len(rest))
+	for i, b := range rest {
+		r := &records[i]
+		r.Title, r.Href = b.Title, s.Prefix+b.Detail.Path
+		if b.CoverPath != "" {
+			r.Cover = s.Prefix + b.CoverPath
+		}
+		r.Data.Kind, r.Data.ISBN, r.Data.Author, r.Data.Folders = b.Format, b.ISBN, b.Author, b.Folders
+		r.Data.Language, r.Data.Publisher, r.Data.Series = b.Language, b.Publisher, b.Series
+		r.Data.Size, r.Data.Pages = b.Size, b.Pages
+	}
+	return records
+}
+
 type authorEntry struct {
 	Name, Path string
 	Books      []*catalogItem

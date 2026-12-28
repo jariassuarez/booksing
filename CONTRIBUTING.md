@@ -13,7 +13,7 @@ go test -race ./...
 go build -o booksing .
 ```
 
-Run `bin/build-desktop.sh` on Linux x86-64 with curl and squashfs-tools installed. It creates `dist/Booksing-x86_64.AppImage`, `dist/Booksing.exe` and `dist/SHA256SUMS`. To supply the pinned AppImage Type 2 runtime offline, set `APPIMAGE_RUNTIME` to its local path. Check the upstream digest when updating the runtime. The script runs the AppImage in extraction mode and checks its version against `VERSION`. The Windows build uses `-H=windowsgui` to avoid opening a console. For a native Windows build in PowerShell, run `go build -ldflags="-s -w -H=windowsgui" -o Booksing.exe .`.
+Run `bin/build-desktop.sh` on Linux x86-64 with curl, gzip, zip and squashfs-tools installed. It creates `dist/Booksing-x86_64.AppImage`, `dist/Booksing.exe`, `dist/Booksing-windows-amd64.zip` and `dist/SHA256SUMS`. To supply the pinned AppImage Type 2 runtime offline, set `APPIMAGE_RUNTIME` to its local path. Check the upstream digest when updating the runtime. The script runs the AppImage in extraction mode and checks its version against `VERSION`. The Windows build uses `-H=windowsgui` to avoid opening a console. For the Windows release, a temporary Go overlay embeds the compressed PDFium module from the pinned dependency. Verify that extracting the ZIP gives exactly the standalone executable. For a native Windows build in PowerShell, run `go build -ldflags="-s -w -H=windowsgui" -o Booksing.exe .`.
 
 With local Tesseract and both Spanish and English language data installed, run `BOOKSING_TEST_OCR=1 go test -count=1 -run '^TestTesseractOCR$' .` to verify bilingual scan recognition and index reuse.
 
@@ -22,6 +22,8 @@ With a graphical display, run `BOOKSING_TEST_GUI=1 go test -count=1 -run '^TestD
 ### Offline browser checks
 
 Generate a catalog with a book in `COMICS/Marvel`, a duplicate in `LITERATURE`, another book in `COMICS PLUS` and a book at the root. Open `index.html` from disk. In **Folders**, expand `COMICS` and `Marvel`, open the book and go Back. Check that the open branches return and that a search reveals matching books and their ancestors. Use the grid icon to open the corresponding shelf. In **Options**, check that expanding a branch preserves the current filter and selecting `COMICS` includes the nested book once and excludes `COMICS PLUS`. Combine author, format and metadata filters, try a sort order and open a detail page. Verify Back restores the selection and that the folder links select the correct paths. Check the folder and author selection on the PDF search page, including a folder with no indexed PDFs. Repeat on a narrow screen and verify that Reset filters restores the entire shelf.
+
+Include more than 36 books and check searches and sorts that move later entries onto page one. Filter Word and Excel files by folder and format and open their original links. On a loopback HTTP server, delay JPEG responses while serving HTML, CSS and JavaScript normally. Verify that at most two shelf thumbnails are waiting and that you can still navigate between Folders, Authors and All books.
 
 Run `BOOKSING_TEST_RELEASE=1 go test -count=1 -run '^TestLiveRelease$' .` to verify both packages from the latest public GitHub release. The test installs into temporary files without executing the downloads. Retain the asset names and publish stable tags in `vMAJOR.MINOR.PATCH` format.
 

@@ -11,6 +11,7 @@ require (
 	github.com/meilisearch/meilisearch-go v0.26.2
 	github.com/moraes/isbn v0.0.0-20151007102746-e6388fb1bfd5
 	github.com/nwaples/rardecode/v2 v2.4.6
+	github.com/richardlehane/mscfb v1.0.10
 	github.com/tetratelabs/wazero v1.12.0
 	golang.org/x/image v0.36.0
 	golang.org/x/mod v0.37.0
@@ -36,6 +37,7 @@ require (
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/pquerna/cachecontrol v0.2.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	github.com/richardlehane/msoleps v1.0.3 // indirect
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
 	github.com/valyala/fasthttp v1.52.0 // indirect
 	golang.org/x/crypto v0.54.0 // indirect

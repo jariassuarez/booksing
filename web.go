@@ -247,7 +247,9 @@ func (app *booksingApp) addBook(w http.ResponseWriter, r *http.Request) {
 	if format == "" && bytes.HasPrefix(prefix[:n], []byte("PK\x03\x04")) {
 		name, format = name+".epub", "epub"
 	}
-	signature := map[string]string{"epub": "PK\x03\x04", "cbz": "PK\x03\x04", "cbr": "Rar!\x1a\x07", "pdf": "%PDF-"}
+	signature := map[string]string{
+		"docx": "PK\x03\x04", "xlsx": "PK\x03\x04", "xlsm": "PK\x03\x04", "xls": "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",
+		"epub": "PK\x03\x04", "cbz": "PK\x03\x04", "cbr": "Rar!\x1a\x07", "pdf": "%PDF-"}
 	if signature[format] == "" || !bytes.HasPrefix(prefix[:n], []byte(signature[format])) || !filepath.IsLocal(name) {
 		http.Error(w, "Unsupported file", http.StatusUnsupportedMediaType)
 		return

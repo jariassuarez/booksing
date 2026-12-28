@@ -1,4 +1,4 @@
-{{define "pdfSearch"}}{{template "filterHead" (tr "Buscar en PDF" "Search PDFs")}}
+{{define "pdfSearch"}}{{template "head" (header (tr "Buscar en PDF" "Search PDFs") "")}}
 {{template "toolbar" "search"}}
 <main class="pdfsearch">
 <h1>{{tr "Buscar en PDF" "Search PDFs"}}</h1>
@@ -18,8 +18,8 @@
 <div hidden id="sources">{{range .Documents}}
 <a href="{{.Original}}" data-index="{{.PDFText.Path}}" data-author="{{authorName .Author}}" data-folders="{{folderJSON .Folders}}">{{.Title}}</a>{{end}}
 </div>
+<script src="assets/booksing.js"></script>
 <script>
-{{template "filtersJS"}}
 const filter = bookFilters(document.querySelectorAll('#sources a'), updateScope)
 const query = document.getElementById('query'), exact = document.getElementById('exact')
 const statusText = document.getElementById('status'), results = document.getElementById('matches')

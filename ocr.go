@@ -46,7 +46,8 @@ func localOCR(lang uiLanguage) (pdfcover.OCR, string, error) {
 	languages := strings.Join(models, "+")
 	return func(img image.Image) (string, error) {
 		var buf bytes.Buffer
-		if err := png.Encode(&buf, img); err != nil {
+		encoder := png.Encoder{CompressionLevel: png.BestSpeed}
+		if err := encoder.Encode(&buf, img); err != nil {
 			return "", err
 		}
 		return runTesseract(path, buf.Bytes(), "stdin", "stdout", "-l", languages, "--dpi", "200")

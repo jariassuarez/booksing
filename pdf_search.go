@@ -32,20 +32,46 @@ func (c *catalog) preparePDFSearch() error {
 	return nil
 }
 
-func (c *catalog) indexPDF(item *catalogItem, res outcome, im *importer) error {
+func (c *catalog) renderPDF(item *catalogItem, res outcome, im *importer) error {
 	old := c.old.Books[item.Hash]
-	if res.cached && c.old.PDFMode == c.pdfMode {
-		item.PDFText, item.IndexedPages, item.Note = old.PDFText, old.IndexedPages, old.Note
+	if res.cached {
+		item.CoverDigest = old.CoverDigest
+		if c.old.PDFMode == c.pdfMode {
+			item.PDFText, item.IndexedPages, item.Note = old.PDFText, old.IndexedPages, old.Note
+			return nil
+		}
+	}
+	var pages []string
+	var textErr error
+	if !res.cached || c.pdfMode != "" {
+		file, err := im.inbox.Open(res.path)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		count := 0
+		if c.pdfMode != "" {
+			count = item.Pages
+		}
+		var cover []byte
+		cover, pages, textErr = pdfcover.Extract(file, item.Size, !res.cached, count, c.ocr)
+		if err := im.verifySource(res.source, file); err != nil {
+			return err
+		}
+		if len(cover) > 0 {
+			// A distinct path keeps thumbnails from previous encoders intact.
+			a, err := c.write("covers/"+item.Hash+"-p.jpg", cover, "")
+			if err != nil {
+				return err
+			}
+			item.HasCover, item.CoverPath, item.CoverDigest = true, a.Path, a.Digest
+		}
+	}
+	if !item.HasCover {
+		item.Note = c.options.lang.text("No se pudo generar la portada. Puedes abrir el PDF.", "Cover unavailable. You can still open the PDF.")
+	}
+	if c.pdfMode == "" {
 		return nil
-	}
-	file, err := im.inbox.Open(res.path)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	pages, textErr := pdfcover.Text(file, item.Size, item.Pages, c.ocr)
-	if err := im.verifySource(res.source, file); err != nil {
-		return err
 	}
 	for _, page := range pages {
 		if page != "" {

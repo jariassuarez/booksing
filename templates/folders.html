@@ -1,28 +1,4 @@
-{{define "folders"}}{{template "baseHead" (tr "Carpetas" "Folders")}}
-.folder-directory{max-width:980px;margin:auto}
-#branches{margin-top:24px;overflow:auto}
-.branch{position:relative;min-width:225px}
-#branches>.branch{border-top:1px solid var(--rule)}
-.branch summary,.shelf-link,.book-link{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 12px;border-radius:7px}
-.branch summary{cursor:pointer;color:var(--accent);font-weight:600;margin-right:48px}
-.branch summary::-webkit-details-marker{display:none}
-.branch summary::before{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);flex:none}
-.branch details[open]>summary::before{transform:rotate(45deg)}
-.branch summary span{overflow-wrap:anywhere;white-space:pre-wrap}
-.branch summary small{margin-left:auto;white-space:nowrap;font-weight:400;font-variant-numeric:tabular-nums}
-.branch summary svg,.book-link img{flex:none}
-.shelf-link{position:absolute;right:0;top:0}
-.branch summary:hover,.shelf-link:hover,.book-link:hover{background:var(--wash)}
-.branch :focus-visible{outline-offset:-3px}
-.contents{margin:0 0 6px 16px;padding-left:14px;border-left:1px solid var(--rule)}
-.book-link{color:inherit;text-decoration:none;padding-left:18px}
-.book-link img{object-fit:contain;background:var(--wash);border-radius:3px}
-.book-link span{overflow-wrap:anywhere}
-.book-link:hover strong{text-decoration:underline;text-underline-offset:3px}
-.book-link small{display:block}
-.book-link .format{margin-left:auto;flex:none;text-transform:uppercase}
-@media(max-width:600px){.contents{margin-left:8px;padding-left:5px}.branch summary,.book-link{padding:8px;gap:8px}.branch summary svg{display:none}}
-</style></head><body>
+{{define "folders"}}{{template "head" (header (tr "Carpetas" "Folders") "")}}
 {{template "toolbar" "folders"}}
 <main class="folder-directory">
 <h1>{{tr "Carpetas" "Folders"}}</h1>
@@ -30,35 +6,52 @@
 <div id="branches">{{range .Children}}{{template "branch" .}}{{end}}</div>
 <p id="empty" role="status" {{if .Children}}hidden{{end}}>{{tr "No se encontraron libros." "No matching books."}}</p>
 </main>
+<script src="assets/booksing.js"></script>
 <script>
 const query = document.getElementById('query')
-const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
-const branches = Array.from(document.querySelectorAll('.branch'))
-const books = Array.from(document.querySelectorAll('.book-link'), link => {
-  const folder = link.closest('.branch')
-  const path = folder.dataset.path === '.' ? folder.querySelector('summary span').textContent : folder.dataset.path
-  return {link, key:fold(path + ' ' + link.textContent)}
-})
 const expanded = new Set(history.state?.expanded)
-for (const branch of branches) {
-  const details = branch.firstElementChild
-  details.open = expanded.has(branch.dataset.path)
-  details.ontoggle = () => {
-    if (query.value.trim()) return
-    if (details.open) expanded.add(branch.dataset.path)
-    else expanded.delete(branch.dataset.path)
+const branches = Array.from(document.querySelectorAll('.branch'), branch => {
+  const details = branch.firstElementChild, contents = details.querySelector(':scope > .contents')
+  const template = contents.querySelector(':scope > template')
+  const path = branch.dataset.path
+  // Keep the book rows inert until their folder is opened or searched.
+  function reveal() {
+    if (!template?.parentNode) return
+    watchCovers(template.content)
+    template.replaceWith(template.content)
   }
-}
+  details.open = expanded.has(path)
+  if (details.open) reveal()
+  details.ontoggle = () => {
+    if (details.open) reveal()
+    if (query.value.trim()) return
+    if (details.open) expanded.add(path)
+    else expanded.delete(path)
+  }
+  return {branch, details, contents, path, template, reveal}
+})
 function search() {
   const words = fold(query.value).split(/\s+/).filter(Boolean)
-  for (const {link,key} of books) link.hidden = !words.every(word => key.includes(word))
   // Visit children first so each parent can see whether a child matched.
   for (let i = branches.length-1; i >= 0; i--) {
-    const branch = branches[i]
-    branch.hidden = !branch.querySelector(':scope > details > .contents > :not([hidden])')
-    branch.firstElementChild.open = words.length ? !branch.hidden : expanded.has(branch.dataset.path)
+    const row = branches[i]
+    const {branch, details, contents, path, template, reveal} = row
+    if (!row.books && template) {
+      const prefix = path === '.' ? details.querySelector('summary span').textContent : path
+      const parent = template.parentNode ? template.content : contents
+      row.books = Array.from(parent.children).filter(el => el.classList.contains('book-link'))
+        .map(link => ({link, key:fold(prefix + ' ' + link.textContent)}))
+    }
+    let found = false
+    for (const {link,key} of row.books || []) {
+      link.hidden = !words.every(word => key.includes(word))
+      if (!link.hidden) found = true
+    }
+    if (found && words.length) reveal()
+    branch.hidden = !found && !contents.querySelector(':scope > .branch:not([hidden])')
+    details.open = words.length ? !branch.hidden : expanded.has(path)
   }
-  document.getElementById('empty').hidden = branches.some(branch => !branch.hidden)
+  document.getElementById('empty').hidden = branches.some(row => !row.branch.hidden)
 }
 query.value = history.state?.query || ''
 query.oninput = search
@@ -77,10 +70,10 @@ document.addEventListener('click', event => {
 <span>{{.Name}}</span><small>{{template "bookCount" .Count}}</small></summary>
 <div class="contents">
 {{range .Children}}{{template "branch" .}}{{end}}
-{{range .Books}}<a class="book-link" href="{{.Detail.Path}}">
-{{if .CoverPath}}<img loading="lazy" src="{{.CoverPath}}" width="34" height="46" alt="">{{end}}
+{{if .Books}}<template>{{range .Books}}<a class="book-link" href="{{.Detail.Path}}">
+{{if .CoverPath}}<img data-cover="{{.CoverPath}}" width="34" height="46" alt="">{{end}}
 <span><strong>{{.Title}}</strong> <small>{{authorName .Author}}</small></span> <span class="format">{{.Format}}</span>
-</a>{{end}}
+</a>{{end}}</template>{{end}}
 </div></details>
 <a class="shelf-link" href="index.html#folder={{.Path}}" title="{{tr "Ver en la biblioteca" "View on shelf"}}" aria-label="{{tr "Ver en la biblioteca" "View on shelf"}} · {{if eq .Path "."}}{{.Name}}{{else}}{{.Path}}{{end}}">
 <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z"/></svg></a>

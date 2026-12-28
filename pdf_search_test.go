@@ -114,8 +114,8 @@ func TestOptionalPDFOCR(t *testing.T) {
 		}
 		return "renovación\n  automática", nil
 	}
-	text, err := pdfcover.Text(bytes.NewReader(pdf), int64(len(pdf)), 3, ocr)
-	if err == nil || calls != 2 || len(text) != 3 || text[0] != "" || text[1] != "Already searchable" || text[2] != "renovación automática" {
+	cover, text, err := pdfcover.Extract(bytes.NewReader(pdf), int64(len(pdf)), true, 3, ocr)
+	if len(cover) == 0 || err == nil || calls != 2 || len(text) != 3 || text[0] != "" || text[1] != "Already searchable" || text[2] != "renovación automática" {
 		t.Fatal(calls, text, err)
 	}
 }

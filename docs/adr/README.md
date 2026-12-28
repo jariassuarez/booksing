@@ -30,7 +30,7 @@ One slow backend can apply backpressure to the entire scan. A failed batch is re
 
 The EPUB reader inspects the container, referenced package and selected artwork. The PDF reader resolves document information and the page count. Embedded PDFium renders the first page from the verified copy. The comic reader lists archive members and reads individual images. Supported images retain their encoded bytes. The browser handles full PDF viewing. No extracted directory or conversion service is needed.
 
-Rendering one PDF page keeps the work bounded to the cover. Two independent WebAssembly runtimes limit simultaneous rendering and isolate timeouts. The renderer adds to the executable size and has a one-time compilation cost. There is no full-text search or EPUB layout engine. Reading late pages in solid RAR files can be relatively expensive.
+Standalone generation opens each distinct PDF once in PDFium to render its cover and extract requested text. The server renders only the cover. Two independent WebAssembly runtimes limit simultaneous rendering and isolate timeouts. The renderer adds to the executable size and has a one-time compilation cost. The Windows package embeds compressed PDFium and expands it on first use. Office imports read metadata and optional artwork without a document layout engine. Reading late pages in solid RAR files can be relatively expensive.
 
 ## ADR 005 · Keep search and HTTP contracts separate
 
@@ -42,7 +42,7 @@ The embedded UI and the API share an origin. Generated assets must exist at Go b
 
 The default Windows and Linux launch opens a Tk window. The desktop and automation entry points supply the same generation options and use the same manifest. A bounded progress channel passes the latest update to the UI thread. File processing runs in the background. The selected display language also controls the HTML templates.
 
-Tk increases executable size. The desktop works locally without starting a web service, and scripted builds can run without a display. The Windows build uses the GUI subsystem. Linux requires X11 or XWayland.
+The desktop uses Tk's built-in Clam theme. The folder and options panels share the same space so opening Options keeps the action buttons in place. The desktop works locally without starting a web service, and scripted builds can run without a display. The Windows build uses the GUI subsystem. Linux requires X11 or XWayland.
 
 ## ADR 007 · Generate static author pages from catalog metadata
 

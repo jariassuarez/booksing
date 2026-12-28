@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/jariassuarez/booksing/v12/internal/media"
-	"github.com/jariassuarez/booksing/v12/internal/pdfcover"
 )
 
 // Standalone catalogs need the digest for duplicates and audits. Stream the
@@ -25,13 +24,8 @@ func (im *importer) linkBook(file source, f *os.File, book Book, cover []byte) (
 	}
 	rec.Hash = fmt.Sprintf("%x", h.Sum(nil))
 	im.identify(&book, file, rec.Hash)
-	if book.Format == "pdf" {
-		var err error
-		cover, err = pdfcover.FirstPage(f, book.Size)
-		if err != nil {
-			rec.Reason = "PDF cover unavailable"
-		}
-	} else if book.HasCover {
+	// PDF covers are rendered together with text after deduplication.
+	if book.HasCover {
 		cover = media.Thumbnail(cover)
 	}
 	if err := im.verifySource(file, f); err != nil {

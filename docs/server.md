@@ -2,6 +2,8 @@
 
 Use this mode for a shared web app with Meilisearch and uploads. The [standalone generator](../README.md) runs independently.
 
+The uploader accepts EPUB, PDF, CBZ, CBR, DOCX, XLSX, XLSM and XLS. Word and Excel files are searchable by metadata and available as original downloads. Read PDFs and comics directly in the browser.
+
 ## What happens to your files
 
 **Imports leave existing source files in place.** Booksing writes independent copies under `BOOKSING_BOOKDIR`. It never moves source books, replaces conflicting destination files or deletes books because of a filter. Plan disk space for the managed copies and covers. Keep an independent backup of your collection.

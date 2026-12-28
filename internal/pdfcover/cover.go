@@ -58,7 +58,7 @@ func newRenderer() (*renderer, error) {
 	compile.Lock()
 	defer compile.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
-	pool, err := webassembly.Init(webassembly.Config{
+	pool, err := initPool(webassembly.Config{
 		Context: ctx, RuntimeConfig: runtimeConfig(), MaxTotal: 1,
 		FSConfig: wazero.NewFSConfig(), Stdout: io.Discard, Stderr: io.Discard,
 	})
@@ -72,7 +72,9 @@ func newRenderer() (*renderer, error) {
 // FirstPage returns a JPEG fitted to a 480 × 640 box. PDFium reads requested
 // ranges from a private cursor. The module has no host filesystem mounts.
 func FirstPage(r io.ReaderAt, size int64) ([]byte, error) {
-	return withDocument(r, size, thumbnail)
+	return withDocument(r, size, func(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, _ *time.Timer) ([]byte, error) {
+		return renderThumbnail(instance, doc, 85)
+	})
 }
 
 func withDocument[T any](r io.ReaderAt, size int64, use func(pdfium.Pdfium, references.FPDF_DOCUMENT, *time.Timer) (T, error)) (zero T, err error) {
@@ -109,7 +111,7 @@ func withDocument[T any](r io.ReaderAt, size int64, use func(pdfium.Pdfium, refe
 	return use(instance, doc.Document, timer)
 }
 
-func thumbnail(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, _ *time.Timer) ([]byte, error) {
+func renderThumbnail(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, quality int) ([]byte, error) {
 	page, err := instance.RenderPageInPixels(&requests.RenderPageInPixels{
 		Page:  requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: 0}},
 		Width: 480, Height: 640,
@@ -125,7 +127,7 @@ func thumbnail(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, _ *time.Tim
 	draw.Draw(dst, dst.Bounds(), image.White, image.Point{}, draw.Src)
 	draw.Draw(dst, dst.Bounds(), src, src.Bounds().Min, draw.Over)
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 85}); err != nil {
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: quality}); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

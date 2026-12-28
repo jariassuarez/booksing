@@ -46,6 +46,10 @@ type Book struct {
 
 var contentTypes = map[string]string{
 	"epub": "application/epub+zip",
+	"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	"xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+	"xls":  "application/vnd.ms-excel",
 	"pdf":  "application/pdf",
 	"cbz":  "application/vnd.comicbook+zip",
 	"cbr":  "application/vnd.comicbook-rar",
@@ -72,6 +76,16 @@ func parseBook(r io.ReaderAt, size int64, filename string) (Book, []byte, error)
 		cover = image
 	case "pdf":
 		if err := readPDF(r, &b); err != nil {
+			return Book{}, nil, err
+		}
+	case "docx", "xlsx", "xlsm":
+		image, err := readOffice(r, &b)
+		if err != nil {
+			return Book{}, nil, err
+		}
+		cover = image
+	case "xls":
+		if err := readXLS(r, &b); err != nil {
 			return Book{}, nil, err
 		}
 	case "cbz", "cbr":

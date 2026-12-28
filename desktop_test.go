@@ -30,8 +30,13 @@ func TestDesktop(t *testing.T) {
 	if d.optionsOpen || !strings.Contains(d.optionsButton.Txt(), "Opciones") {
 		t.Fatal("expected a collapsed options menu")
 	}
+	size := func() string { return tk.WinfoWidth(tk.App) + "x" + tk.WinfoHeight(tk.App) }
+	closed := size()
 	d.optionsButton.Invoke()
 	tk.Update()
+	if size() != closed {
+		t.Fatalf("opening options resized the window from %s to %s", closed, size())
+	}
 	if !d.optionsOpen || d.ocr.Get() != "0" || d.pdfText.Get() != "1" {
 		t.Fatal("opening the menu must leave OCR off")
 	}
@@ -59,8 +64,12 @@ func TestDesktop(t *testing.T) {
 		t.Fatal(d.status.Txt())
 	}
 	d.toggle.Invoke()
-	if d.start.Txt() != "Generate HTML" || !strings.Contains(d.optionsButton.Txt(), "Options") {
-		t.Fatal(d.start.Txt())
+	if d.start.Txt() != "Generate HTML" || !strings.Contains(d.optionsButton.Txt(), "Folders") {
+		t.Fatal(d.start.Txt(), d.optionsButton.Txt())
+	}
+	d.optionsButton.Invoke()
+	if d.optionsOpen || !strings.Contains(d.optionsButton.Txt(), "Options") {
+		t.Fatal(d.optionsButton.Txt())
 	}
 	input := t.TempDir()
 	output := filepath.Join(t.TempDir(), "Mi colección")
@@ -130,10 +139,19 @@ func testDesktopUpdates(t *testing.T, d *desktop) {
 	}
 	var downloads atomic.Int32
 	d.updater = mockUpdate(t, windowsAsset, "verified", &downloads)
+	restarts := 0
+	d.restart = func(u updater) error {
+		restarts++
+		if string(readFile(t, u.target)) != "verified" || string(readFile(t, u.target+".previous")) != "current" {
+			t.Fatal("restart must follow installation and backup")
+		}
+		// A launch failure must keep the original GUI usable.
+		return os.ErrPermission
+	}
 	prompts, accept := 0, false
 	d.confirm = func(msg string) bool {
 		prompts++
-		if !strings.Contains(msg, version) || !strings.Contains(msg, "99.10.0") {
+		if !strings.Contains(msg, version) || !strings.Contains(msg, "99.10.0") || !strings.Contains(msg, "reiniciar") {
 			t.Error(msg)
 		}
 		return accept
@@ -159,13 +177,21 @@ func testDesktopUpdates(t *testing.T, d *desktop) {
 	}
 	d.updateButton.Invoke()
 	wait()
-	if prompts != 1 || downloads.Load() != 0 || string(readFile(t, d.updater.target)) != "current" {
+	if prompts != 1 || downloads.Load() != 0 || restarts != 0 || string(readFile(t, d.updater.target)) != "current" {
 		t.Fatal("declining the update must avoid the download")
 	}
 	accept = true
+	// Refuse a conflicting backup without launching the new app.
+	check(t, os.Mkdir(d.updater.target+".previous", 0700))
 	d.checkForUpdates()
 	wait()
-	if !d.installed || prompts != 2 || downloads.Load() != 1 || string(readFile(t, d.updater.target)) != "verified" || d.resultDir != "" {
+	if restarts != 0 || d.installed || d.start.State() == "disabled" {
+		t.Fatal("failed installation should keep the app open")
+	}
+	check(t, os.Remove(d.updater.target+".previous"))
+	d.checkForUpdates()
+	wait()
+	if !d.installed || prompts != 3 || downloads.Load() != 2 || restarts != 1 || !strings.Contains(d.status.Txt(), "vuelve a abrir") || d.resultDir != "" {
 		t.Fatal(d.status.Txt())
 	}
 	d.updateButton.Invoke()

@@ -113,7 +113,12 @@ func (im *importer) discover(jobs chan<- source, results chan<- outcome) {
 			results <- outcome{source: file, err: err}
 			return nil
 		}
-		if !d.Type().IsRegular() || contentTypes[formatOf(name)] == "" {
+		format := formatOf(name)
+		if !d.Type().IsRegular() || contentTypes[format] == "" {
+			return nil
+		}
+		// Office lock files share the original extension.
+		if strings.HasPrefix(d.Name(), "~$") && (format == "docx" || strings.HasPrefix(format, "xls")) {
 			return nil
 		}
 		info, err := d.Info()

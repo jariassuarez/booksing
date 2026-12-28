@@ -15,10 +15,13 @@ import (
 
 type OCR func(image.Image) (string, error)
 
-// Text retains empty entries so that array positions always refer to physical
-// PDF pages. A problem on one page does not invalidate other searchable pages.
-func Text(r io.ReaderAt, size int64, pages int, ocr OCR) ([]string, error) {
-	return withDocument(r, size, func(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, timer *time.Timer) ([]string, error) {
+// Extract opens one document for both the thumbnail and text. A failed
+// thumbnail does not prevent indexing the rest of the document.
+func Extract(r io.ReaderAt, size int64, cover bool, pages int, ocr OCR) (jpeg []byte, text []string, err error) {
+	text, err = withDocument(r, size, func(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, timer *time.Timer) ([]string, error) {
+		if cover {
+			jpeg, _ = renderThumbnail(instance, doc, 78)
+		}
 		const maxText = 32 << 20
 		const maxPages = 20000
 		var first error
@@ -51,6 +54,7 @@ func Text(r io.ReaderAt, size int64, pages int, ocr OCR) ([]string, error) {
 		}
 		return text, first
 	})
+	return jpeg, text, err
 }
 
 func pageText(instance pdfium.Pdfium, page requests.Page) (string, error) {

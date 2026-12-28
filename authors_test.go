@@ -139,3 +139,64 @@ func TestAuthorUpdatesAndRepair(t *testing.T) {
 		t.Fatal("repair should keep modified files and restore the author directory")
 	}
 }
+
+// A shelf must link every book exactly once, including entries serialized
+// for later pages. Verify the JSON independently of the visible markup.
+func checkShelf(t testing.TB, output, path, prefix string, books map[string]catalogItem) {
+	t.Helper()
+	data := string(readFile(t, filepath.Join(output, path)))
+	if strings.Count(data, `class="card"`) != min(shelfPageSize, len(books)) ||
+		!strings.Contains(data, `src="`+prefix+`assets/booksing.js"`) ||
+		!strings.Contains(data, `href="`+prefix+`assets/catalog.css"`) {
+		t.Fatal("invalid first page or missing shared resources", path)
+	}
+	first, rest, more := strings.Cut(data, `<script type="application/json" id="more-books">`)
+	if more != (len(books) > shelfPageSize) {
+		t.Fatal("invalid shelf pagination", path)
+	}
+	later := make(map[string]shelfRecord)
+	if more {
+		raw, _, _ := strings.Cut(rest, "</script>")
+		var records []shelfRecord
+		check(t, json.Unmarshal([]byte(raw), &records))
+		if len(records) != len(books)-shelfPageSize {
+			t.Fatal("missing records", path)
+		}
+		for _, record := range records {
+			later[record.Href] = record
+		}
+	}
+	for _, book := range books {
+		href := prefix + book.Detail.Path
+		count := strings.Count(first, `href="`+href+`"`)
+		if r, ok := later[href]; ok {
+			count++
+			if r.Title != book.Title || r.Data.Kind != book.Format || r.Data.Size != book.Size ||
+				strings.Join(r.Data.Folders, "\n") != strings.Join(book.Folders, "\n") ||
+				book.HasCover && r.Cover != prefix+book.CoverPath {
+				t.Fatal("missing metadata for", href)
+			}
+		}
+		if count != 1 {
+			t.Fatal("incorrect shelf membership for", href)
+		}
+	}
+}
+
+func TestLargeShelf(t *testing.T) {
+	input, output := t.TempDir(), t.TempDir()
+	for i := 0; i < shelfPageSize+3; i++ {
+		title := fmt.Sprintf("Story %03d", i)
+		if i == shelfPageSize {
+			title = "Z </script><script>unexpected()</script>"
+		}
+		check(t, os.WriteFile(filepath.Join(input, fmt.Sprintf("%d.cbz", i)), authorComic(t, "Ana", title), 0600))
+	}
+	check(t, generate(options{input: input, output: output}, io.Discard))
+	state := readCatalog(t, output)
+	if len(state.Books) != shelfPageSize+3 {
+		t.Fatal(len(state.Books))
+	}
+	checkShelf(t, output, "index.html", "", state.Books)
+	checkShelf(t, output, authorPath("Ana"), "../", state.Books)
+}

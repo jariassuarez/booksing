@@ -119,6 +119,32 @@ func TestUpdateDownload(t *testing.T) {
 	}
 }
 
+func TestRestartCommand(t *testing.T) {
+	dir := t.TempDir()
+	for _, mode := range []struct {
+		asset, mount string
+		extracted    bool
+	}{
+		{windowsAsset, "", false},
+		{linuxAsset, ".mount_Book", false},
+		{linuxAsset, "appimage_extracted_ABCD", true},
+	} {
+		t.Setenv("APPDIR", filepath.Join(dir, mode.mount))
+		u := updater{asset: mode.asset, target: filepath.Join(dir, "My Library", mode.asset)}
+		cmd := restartCommand(u)
+		if cmd.Path != u.target || cmd.Args[0] != u.target {
+			t.Fatal("restart should target the installed package", cmd.Path)
+		}
+		if mode.extracted {
+			if len(cmd.Args) != 2 || cmd.Args[1] != "--appimage-extract-and-run" {
+				t.Fatal(cmd.Args)
+			}
+		} else if len(cmd.Args) != 1 {
+			t.Fatal(cmd.Args)
+		}
+	}
+}
+
 func TestWindowsUpdateRollback(t *testing.T) {
 	dir := t.TempDir()
 	root, err := os.OpenRoot(dir)

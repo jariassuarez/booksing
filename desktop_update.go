@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -17,6 +18,7 @@ type desktopUpdates struct {
 	check        <-chan releaseCheck
 	cancel       context.CancelFunc
 	confirm      func(string) bool
+	restart      func(updater) error
 	installed    bool
 }
 
@@ -72,12 +74,32 @@ func newDesktopUpdates() desktopUpdates {
 	}
 	return desktopUpdates{
 		updater:    desktopUpdater(),
+		restart:    restartDesktop,
 		autoUpdate: tk.Variable(initial),
 		confirm: func(message string) bool {
 			return tk.MessageBox(tk.Type("yesno"), tk.Default("no"), tk.Icon("question"),
 				tk.Parent(tk.App), tk.Title("Booksing"), tk.Msg(message)) == "yes"
 		},
 	}
+}
+
+// Launch the installed program by its absolute path. In an AppImage the
+// inner executable and its extraction directory go away on exit.
+func restartCommand(u updater) *exec.Cmd {
+	if u.asset == linuxAsset && strings.HasPrefix(filepath.Base(os.Getenv("APPDIR")), "appimage_extracted_") {
+		return exec.Command(u.target, "--appimage-extract-and-run")
+	}
+	return exec.Command(u.target)
+}
+
+func restartDesktop(u updater) error {
+	cmd := restartCommand(u)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	_ = cmd.Process.Release()
+	tk.Destroy(tk.App)
+	return nil
 }
 
 func (d *desktop) toggleUpdates() {
@@ -144,8 +166,8 @@ func (d *desktop) pollUpdate() {
 	}
 	update := result.update
 	next := strings.TrimPrefix(update.tag, "v")
-	msg := d.lang.text("Booksing %s está disponible en GitHub. Tienes la versión %s. ¿Descargar e instalar la nueva versión para el próximo inicio?",
-		"Booksing %s is available on GitHub. You have %s. Download and install the update for the next launch?")
+	msg := d.lang.text("Booksing %s está disponible en GitHub. Tienes la versión %s. ¿Descargar la actualización y reiniciar Booksing?",
+		"Booksing %s is available on GitHub. You have %s. Download the update and restart Booksing?")
 	if d.updater.target == "" {
 		msg = d.lang.text("Booksing %s está disponible. Tienes la versión %s. ¿Abrir la página de descarga?",
 			"Booksing %s is available. You have %s. Open the download page?")
@@ -166,9 +188,8 @@ func (d *desktop) pollUpdate() {
 	d.bar.Start()
 	d.status.Configure(tk.Txt(d.lang.text("Descargando y verificando Booksing…", "Downloading and verifying Booksing…")))
 	u := d.updater
-	success := fmt.Sprintf(d.lang.text("Booksing %s instalado. Cierra y vuelve a abrir la aplicación.", "Booksing %s installed. Close and reopen the app."), next)
 	go func() {
 		err := u.install(update)
-		d.done <- desktopResult{installed: err == nil, message: success, err: err}
+		d.done <- desktopResult{installed: err == nil, err: err}
 	}()
 }
