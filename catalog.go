@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/jariassuarez/booksing/v12/internal/pdfcover"
 )
 
 const catalogManifest = ".booksing-catalog.json"
@@ -26,16 +28,20 @@ type artifact struct {
 
 type catalogItem struct {
 	Book
-	Detail      artifact
-	CoverDigest string
-	Images      []artifact `json:",omitempty"`
-	Note        string     `json:",omitempty"`
+	Detail       artifact
+	CoverDigest  string
+	Images       []artifact `json:",omitempty"`
+	Note         string     `json:",omitempty"`
+	PDFText      *artifact  `json:",omitempty"`
+	IndexedPages int        `json:",omitempty"`
 }
 
 type catalogState struct {
 	Version                int
 	Source, Policy         string
 	LibraryName            string
+	PDFMode                string
+	PDFSearch              artifact
 	Files                  map[string]receipt
 	Books                  map[string]catalogItem
 	Index, Report, Authors artifact
@@ -49,6 +55,8 @@ type catalog struct {
 	old     catalogState
 	recheck map[string]bool
 	pages   *template.Template
+	pdfMode string
+	ocr     pdfcover.OCR
 }
 
 type fileResult struct{ Name, Status, Reason string }
@@ -136,7 +144,7 @@ func (c *catalog) write(path string, data []byte, previous string) (artifact, er
 func (c *catalog) build(im *importer) error {
 	c.pages = pageTemplates(c.options.lang, c.options.libraryName)
 	policy := fmt.Sprintf("%d %q %t %s", im.cfg.MaxSize, im.cfg.AcceptedLanguages, c.options.readers, c.options.lang.text("es", "en"))
-	next := catalogState{Version: catalogVersion, Source: im.cfg.ImportDir, Policy: policy, LibraryName: c.options.libraryName,
+	next := catalogState{Version: catalogVersion, Source: im.cfg.ImportDir, Policy: policy, LibraryName: c.options.libraryName, PDFMode: c.pdfMode,
 		Files: map[string]receipt{}, Books: map[string]catalogItem{}}
 	// Version 1 receipts refer to managed copies. Rebuild links from the
 	// input tree and leave the old books and rejected files untouched.
@@ -148,7 +156,7 @@ func (c *catalog) build(im *importer) error {
 			}
 			if rec.Hash != "" {
 				item, ok := c.old.Books[rec.Hash]
-				if !ok || !regular(c.root, item.Detail.Path, -1) {
+				if !ok || !regular(c.root, item.Detail.Path, -1) || item.PDFText != nil && !regular(c.root, item.PDFText.Path, -1) {
 					continue
 				}
 			}
@@ -197,7 +205,7 @@ func (c *catalog) build(im *importer) error {
 			continue
 		}
 		old := c.old.Books[hash]
-		if old.Path == res.path && c.old.LibraryName == next.LibraryName {
+		if old.Path == res.path && c.old.LibraryName == next.LibraryName && (old.Format != "pdf" || c.old.PDFMode == next.PDFMode) {
 			next.Books[hash] = old
 			delete(jobs, hash)
 		} else {
@@ -227,7 +235,11 @@ func (c *catalog) build(im *importer) error {
 			row.Status = c.options.lang.text("Duplicado", "Duplicate")
 		default:
 			primary[rec.Hash] = true
-			row.Status, row.Reason = c.options.lang.text("Indexado", "Indexed"), next.Books[rec.Hash].Note
+			item := next.Books[rec.Hash]
+			row.Status, row.Reason = c.options.lang.text("Indexado", "Indexed"), item.Note
+			if item.Format == "pdf" && c.pdfMode != "" {
+				row.Reason += fmt.Sprintf(c.options.lang.text(" Páginas con texto para buscar %d/%d.", " Searchable pages %d/%d."), item.IndexedPages, item.Pages)
+			}
 		}
 		report = append(report, row)
 	}
@@ -240,6 +252,7 @@ func (c *catalog) build(im *importer) error {
 		return err
 	}
 	if c.old.Version != next.Version || c.old.LibraryName != next.LibraryName || c.old.Policy != policy ||
+		c.old.PDFMode != next.PDFMode || c.old.PDFSearch != next.PDFSearch ||
 		cached != len(report) || len(report) != len(c.old.Files) || next.Index != c.old.Index ||
 		next.Report != c.old.Report || next.Authors != c.old.Authors || !maps.Equal(next.AuthorPages, c.old.AuthorPages) {
 		if err := c.save(next); err != nil {
@@ -341,6 +354,9 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 	}
 	check(c.old.Index, "")
 	check(c.old.Report, "")
+	if c.old.PDFSearch.Path != "" {
+		check(c.old.PDFSearch, "")
+	}
 	if c.old.Authors.Path != "" {
 		check(c.old.Authors, "")
 	}
@@ -351,6 +367,9 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 	}
 	for hash, item := range c.old.Books {
 		check(item.Detail, hash)
+		if item.PDFText != nil {
+			check(*item.PDFText, hash)
+		}
 		if item.CoverPath != "" {
 			check(artifact{item.CoverPath, item.CoverDigest}, hash)
 		}

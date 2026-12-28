@@ -6,11 +6,11 @@ Three single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 1
 
 | Scenario | Median | Observed range | Verified outcome |
 | --- | ---: | ---: | --- |
-| First generation | 1227.00 ms | 1215.31–1237.38 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
-| Rerun with one added PDF | 109.49 ms | 107.09–118.78 ms | 153 inputs reused, 146 distinct books |
-| Unchanged rerun | 10.71 ms | 10.37–12.13 ms | 153 inputs reused |
+| First generation | 1208.03 ms | 1190.54–1208.95 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
+| Rerun with one added PDF | 189.42 ms | 187.22–203.00 ms | 153 inputs reused, 146 distinct books |
+| Unchanged rerun | 10.73 ms | 7.68–10.79 ms | 153 inputs reused |
 
-The timer includes folder checks, manifest loading, file discovery, hashing new books, generating thumbnails, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 .` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 .` three times in separate processes. Enabling comic reader pages can require substantially more storage and processing time.
+The timer includes folder checks, manifest loading, file discovery, hashing new books, generating thumbnails, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. The standalone sample also indexes one line of embedded PDF text and verifies it after timing. OCR is disabled. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 .` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 .` three times in separate processes. Enabling comic reader pages can require substantially more storage and processing time.
 
 ## Optional server measurements
 
@@ -18,9 +18,9 @@ Five independent single-iteration samples per scenario on Linux amd64, Intel Cor
 
 | Scenario | Median | Observed range | Verified outcome |
 | --- | ---: | ---: | --- |
-| First import into a prepared empty index | 412.43 ms | 388.31–439.55 ms | 153 inputs, 145 indexed documents, 7 exact duplicates and 1 invalid EPUB |
-| Reconnect and load the checkpoint with one new PDF | 125.35 ms | 110.90–135.41 ms | 153 inputs skipped, 1 new document, 146 documents total |
-| Scheduled scan with unchanged inputs | 2.29 ms | 1.47–3.18 ms | 153 inputs skipped, 145 documents total |
+| First import into a prepared empty index | 404.24 ms | 394.29–428.48 ms | 153 inputs, 145 indexed documents, 7 exact duplicates and 1 invalid EPUB |
+| Reconnect and load the checkpoint with one new PDF | 139.07 ms | 134.32–154.82 ms | 153 inputs skipped, 1 new document, 146 documents total |
+| Scheduled scan with unchanged inputs | 2.56 ms | 2.42–4.62 ms | 153 inputs skipped, 145 documents total |
 
 The first import times directory discovery, parsing, hashing, synchronized copies, covers, the confirmed Meilisearch batch and checkpoint publication. Fixture preparation, service startup and initial index creation are outside the timer. The restart scenario includes a new Meilisearch client, index and settings checks, loading the persisted checkpoint, scanning the inbox and rendering the new PDF cover with compiled renderer code already cached. Process launch and HTTP server initialization are outside that measurement. The unchanged scan uses the running importer's in-memory receipts.
 

@@ -5,7 +5,8 @@ The default program opens a desktop window and generates an offline catalog link
 ## Standalone acceptance
 
 - On Windows and Linux x86-64, opening the app must display the Spanish settings window without a console. An English switch changes labels and the generated pages. A background operation must leave the window responsive and prevent overlapping writes. Exercise generation, language switching, incremental updates and integrity errors with `TestDesktop`.
-- Two folder selections must be sufficient. Default exports contain HTML, small JPEG covers and a manifest. Never copy input files or rejected books. Open originals via encoded file URLs, including Windows drives and shares. Only save EPUB text and comic pages on request. Verify with `TestLinkedCatalog`, `TestOriginalURL`, `TestDuplicateOriginalLinks` and `TestUpgradeLinkedCatalog`.
+- Two folder selections must be sufficient. Default exports contain HTML, compressed PDF text indexes, small JPEG covers and a manifest. Never copy input files or rejected books. Open originals via encoded file URLs, including Windows drives and shares. Only save EPUB text and comic pages on request. Verify with `TestLinkedCatalog`, `TestOriginalURL`, `TestDuplicateOriginalLinks` and `TestUpgradeLinkedCatalog`.
+- Search all indexed PDFs by words or exact phrase. Show a highlighted excerpt and link to each matching physical page. Local OCR is opt-in. Preserve page numbers across blank and unrecognized pages. Check search indexes during audits and repairs. Verify with `TestPDFSearch`, `TestOptionalPDFOCR` and `TestOCRRequiresLocalTool`.
 - Use one optional library name for the header and browser tab on every page. Preserve plain text edits to either field through audits and updates. Protect other page content. Verify with `TestLibraryName`, `TestManualPageText` and `TestPageEditsProtectOtherContent`.
 - Keep update checks off by default and remember the desktop choice per user. Only offer newer stable releases. Wait for consent before downloading and verify the size and digest before installation. Verify with `TestDesktop`, `TestReleaseSelection`, `TestUpdateDownload` and `TestWindowsUpdateRollback`.
 - A rerun with one additional file must reuse unchanged books. Progress and per-file outcomes must distinguish indexed, duplicate, excluded and rejected sources.
@@ -34,7 +35,7 @@ The default program opens a desktop window and generates an offline catalog link
 - Use one writer per managed library. The source and output filesystems can differ. The application needs permission to write, synchronize and hard-link temporary files within each writable destination.
 - In server mode the configured search service must support the index, settings, document, stats, search and task APIs used by the pinned Go client. The live test uses Meilisearch v1.6.
 - Source paths, sizes and modification times identify unchanged inputs. A file producer should close a file before publishing its final name.
-- Search covers metadata. Full-text indexing, DRM removal, multi-volume archives, automatic source deletion and per-user authorization are outside the current feature set.
+- The standalone catalog searches metadata and PDF text. The optional server searches metadata. DRM removal, multi-volume archives, automatic source deletion and per-user authorization are outside the current feature set.
 
 ## Release verification
 

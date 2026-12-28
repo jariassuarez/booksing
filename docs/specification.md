@@ -20,9 +20,17 @@ The version 2 manifest records the input root, library name, interface language,
 
 Generating over a version 1 catalog rebuilds links from the original folder and leaves old book copies, rejected files and unused images in place. Use a fresh output folder to minimize storage or retain a separate version 1 catalog for rollback. Older releases require a separate output folder after migration.
 
-Default exports contain HTML, the manifest and JPEG thumbnails in `covers/`. EPUB and comic covers fit within 300 × 400 pixels. PDF covers fit within 480 × 640. With `-readers`, EPUB text is extracted as escaped text in spine order with a maximum of 2,048 items, 4 MiB per chapter and 32 MiB of chapter input per book. This option also writes individual comic images. The original link remains available when a preview is unavailable.
+Default exports contain HTML, PDF search data, the manifest and JPEG thumbnails in `covers/`. EPUB and comic covers fit within 300 × 400 pixels. PDF covers fit within 480 × 640. With `-readers`, EPUB text is extracted as escaped text in spine order with a maximum of 2,048 items, 4 MiB per chapter and 32 MiB of chapter input per book. This option also writes individual comic images. The original link remains available when a preview is unavailable.
 
 The audit compares each indexed source and generated artifact against recorded SHA-256 digests. For edited HTML, Booksing restores the generated title and header text in memory and checks the full digest. Only plain text edits to these two fields pass. Updates retain them until the library is renamed. Audit is read-only unless repair is explicitly requested. Untracked files, exclusions and rejections are outside the digest audit. Retry bypasses a selected source fingerprint. See [CLI options](../README.md#optional-automation).
+
+### PDF text search
+
+PDFium extracts embedded text by physical page. Each index covers up to 20,000 pages and 32 MiB of normalized text per PDF, with a limit of 524,288 embedded characters per page. Whitespace becomes a single space. Missing text leaves an empty entry. Extraction problems and the number of searchable pages appear in the report. The optional local Tesseract process receives pages without text as grayscale images up to 2,000 × 2,400 pixels on standard input. Each invocation has a 45-second timeout. The available Spanish and English models run in the selected UI language order.
+
+The main shelf links to `pdf-search.html`. The browser reads one compressed index at a time from `pdf-text/` and searches case- and accent-insensitively. Unquoted terms must occur on the same page in any order. Exact phrases require consecutive words. Results show one excerpt per matching page in groups of 50. Links append `#page=N` to the encoded original URL, where N starts at 1. External PDF viewers may ignore the page fragment.
+
+The manifest records the PDF mode and active text files. Switching modes refreshes PDF pages independently of other formats. The search page and active index files participate in audit and repair. Text indexes can contain sensitive information even after a source disappears. Use a new export folder to exclude previously indexed content.
 
 ## Optional server
 

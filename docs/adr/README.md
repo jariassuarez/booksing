@@ -55,3 +55,9 @@ Each distinct author adds a file. The generator skips unchanged author pages usi
 The standalone generator hashes the originals for identification and links directly to the selected source for each book. Generated thumbnails and HTML keep the default export small. Full reader previews are opt-in. The original path must remain accessible and is visible in the HTML. The optional server keeps its own storage to serve clients without access to the original filesystem.
 
 The version 2 catalog retains the library name and the digest of each generated page. Restoring the two editable text fields in memory lets the generator verify the remaining HTML against that digest, including pages from version 1. This keeps changes to links or scripts subject to explicit repair.
+
+## ADR 009 · Keep PDF page search local
+
+PDFium extracts one page at a time. Optional Tesseract OCR receives only images of pages without text. The generator stores one gzip-compressed text index per searchable PDF. Each index uses a local script containing base64 data so browsers can read it from disk without a server. The search page decompresses each document on demand, retaining physical page numbers for links into the source PDF.
+
+This adds generation time and stores searchable text in the output. Users can disable indexing. A search reads each active index, so latency depends on the volume of text and local storage speed.

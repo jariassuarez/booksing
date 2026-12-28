@@ -56,6 +56,11 @@ func (c *catalog) renderItem(res outcome, im *importer) (catalogItem, error) {
 		}
 	}
 	var text string
+	if c.pdfMode != "" && item.Format == "pdf" {
+		if err := c.indexPDF(&item, res, im); err != nil {
+			return item, err
+		}
+	}
 	if c.options.readers && item.Format != "pdf" {
 		file, err := im.inbox.Open(res.path)
 		if err != nil {

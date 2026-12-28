@@ -58,7 +58,18 @@ th:first-child{width:45%}th:nth-child(2){width:20%}
 .directory li small{white-space:nowrap;font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
 @media(max-width:600px){header nav a{padding:8px}header nav{font-size:13px}.directory section{grid-template-columns:1fr;padding:16px 0;gap:4px}.directory h2{font-size:28px}.details{grid-template-columns:1fr}.details .art{width:52%;margin:auto}.grid{gap:26px 15px}table{font-size:13px}}
-</style></head><body>{{end}}
+{{if eq . (tr "Buscar en PDF" "Search PDFs")}}
+.pdfsearch{max-width:860px;margin:auto}
+.pdfsearch .tools{margin:24px 0 12px}
+.pdfsearch input[type=checkbox]{min-width:0;accent-color:var(--accent)}
+.pdfsearch label{display:flex;align-items:center;width:fit-content;gap:6px;cursor:pointer}
+.pdfsearch button.action{border:0}
+#status{margin-top:32px;color:var(--muted)}
+#matches article{padding:18px 0;border-top:1px solid var(--rule)}
+#matches h2{margin:0 0 6px;font-size:23px}
+#matches mark{background:#ffdf89;color:#172521;border-radius:3px;padding:1px 2px}
+#matches p{max-width:80ch;font-size:17px}
+{{end}}</style></head><body>{{end}}
 
 {{define "toolbar"}}
 {{$base := ""}}{{if or (eq . "author") (eq . "detail")}}{{$base = "../"}}{{end}}
@@ -75,7 +86,7 @@ th:first-child{width:45%}th:nth-child(2){width:20%}
 {{if .Name}}{{template "toolbar" "author"}}{{else}}{{template "toolbar" "books"}}{{end}}
 <main><h1>{{if .Name}}{{.Name}}{{else}}{{tr "Biblioteca" "My library"}}{{end}}</h1>
 <div class="tools"><input type="search" id="query" placeholder="{{tr "Buscar por título, autor, serie o ISBN" "Search title, author, series or ISBN"}}" aria-label="{{tr "Buscar en la biblioteca" "Search library"}}">
-<select id="format" aria-label="{{tr "Filtrar por formato" "Filter by format"}}"><option value="">{{tr "Todos los formatos" "All formats"}}</option><option>EPUB</option><option>PDF</option><option>CBZ</option><option>CBR</option></select></div>
+<select id="format" aria-label="{{tr "Filtrar por formato" "Filter by format"}}"><option value="">{{tr "Todos los formatos" "All formats"}}</option><option>EPUB</option><option>PDF</option><option>CBZ</option><option>CBR</option></select>{{if .PDFSearch}}<a class="action" href="pdf-search.html">{{tr "Buscar en PDF" "Search PDFs"}}</a>{{end}}</div>
 <nav aria-label="{{tr "Resultados" "Results"}}"><span id="count" aria-live="polite">{{template "bookCount" (len .Books)}}</span><button id="prev" hidden>{{tr "Anterior" "Previous"}}</button><button id="next" hidden>{{tr "Siguiente" "Next"}}</button></nav>
 <section id="shelf" class="grid">
 {{range .Books}}<a class="card" data-kind="{{.Format}}" data-key="{{.Title}} {{authorName .Author}} {{.Series}} {{.ISBN}} {{.Publisher}} {{.Language}}" href="{{$.Prefix}}{{.Detail.Path}}">

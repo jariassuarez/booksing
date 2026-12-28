@@ -28,7 +28,7 @@ func TestDesktop(t *testing.T) {
 	check(t, err)
 	tk.Update()
 	testDesktopUpdates(t, d)
-	if d.start.Txt() != "Generar HTML" || d.readers.Get() != "0" || d.libraryName.Textvariable() != "" {
+	if d.start.Txt() != "Generar HTML" || d.readers.Get() != "0" || d.libraryName.Textvariable() != "" || d.pdfText.Get() != "1" || d.ocr.Get() != "0" {
 		t.Fatal(d.start.Txt(), d.readers.Get())
 	}
 	d.start.Invoke()
@@ -76,6 +76,7 @@ func TestDesktop(t *testing.T) {
 	d.toggle.Invoke()
 	runButton(d.start, true)
 	assertPage("index.html", "<h1>Biblioteca</h1>")
+	assertPage("index.html", `href="pdf-search.html">Buscar en PDF`)
 	assertPage("index.html", "<title>Biblioteca · Luz &amp; Mar</title>")
 	assertPage("authors.html", `aria-current="page">Autores`)
 	assertPage("report.html", "Indexado")

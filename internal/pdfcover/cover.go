@@ -1,4 +1,4 @@
-// Package pdfcover renders the first page of a PDF without an external viewer.
+// Package pdfcover renders covers and reads PDF text without an external viewer.
 package pdfcover
 
 import (
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
+	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
 	"github.com/klippa-app/go-pdfium/webassembly"
 	"github.com/tetratelabs/wazero"
@@ -37,6 +38,7 @@ var runtimeConfig = sync.OnceValue(func() wazero.RuntimeConfig {
 
 type renderer struct {
 	pdfium.Pool
+	ctx    context.Context
 	cancel context.CancelFunc
 }
 
@@ -64,14 +66,18 @@ func newRenderer() (*renderer, error) {
 		cancel()
 		return nil, err
 	}
-	return &renderer{pool, cancel}, nil
+	return &renderer{pool, ctx, cancel}, nil
 }
 
 // FirstPage returns a JPEG fitted to a 480 × 640 box. PDFium reads requested
 // ranges from a private cursor. The module has no host filesystem mounts.
 func FirstPage(r io.ReaderAt, size int64) ([]byte, error) {
+	return withDocument(r, size, thumbnail)
+}
+
+func withDocument[T any](r io.ReaderAt, size int64, use func(pdfium.Pdfium, references.FPDF_DOCUMENT, *time.Timer) (T, error)) (zero T, err error) {
 	if size <= 0 || size > math.MaxUint32 {
-		return nil, fmt.Errorf("unsupported PDF size for thumbnail")
+		return zero, fmt.Errorf("unsupported PDF size")
 	}
 	engine := <-slots
 	defer func() { slots <- engine }()
@@ -79,29 +85,33 @@ func FirstPage(r io.ReaderAt, size int64) ([]byte, error) {
 		var err error
 		engine, err = newRenderer()
 		if err != nil {
-			return nil, err
+			return zero, err
 		}
 	}
 	timer := time.AfterFunc(20*time.Second, engine.cancel)
 	defer func() {
-		if !timer.Stop() {
+		if !timer.Stop() || engine.ctx.Err() != nil {
 			engine.Close()
 			engine = nil
 		}
 	}()
 	instance, err := engine.GetInstance(20 * time.Second)
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	defer instance.Close()
 	doc, err := instance.OpenDocument(&requests.OpenDocument{
 		FileReader: io.NewSectionReader(r, 0, size), FileReaderSize: size,
 	})
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
+	return use(instance, doc.Document, timer)
+}
+
+func thumbnail(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, _ *time.Timer) ([]byte, error) {
 	page, err := instance.RenderPageInPixels(&requests.RenderPageInPixels{
-		Page:  requests.Page{ByIndex: &requests.PageByIndex{Document: doc.Document, Index: 0}},
+		Page:  requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: 0}},
 		Width: 480, Height: 640,
 	})
 	if err != nil {

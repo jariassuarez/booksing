@@ -18,6 +18,7 @@ import (
 type shelf struct {
 	Name, Prefix string
 	Books        []*catalogItem
+	PDFSearch    bool
 }
 
 type authorEntry struct {
@@ -118,7 +119,11 @@ func (c *catalog) renderShelves(next *catalogState) error {
 	if err != nil {
 		return err
 	}
-	next.Index, err = c.html("index.html", "index", shelf{Books: books}, c.old.Index.Digest)
+	search, err := c.renderPDFSearch(books, next)
+	if err != nil {
+		return err
+	}
+	next.Index, err = c.html("index.html", "index", shelf{Books: books, PDFSearch: search}, c.old.Index.Digest)
 	return err
 }
 
@@ -135,6 +140,6 @@ func (c *catalog) renderAuthor(entry *authorEntry) (authorRecord, error) {
 	if prior.Signature == signature && regular(c.root, entry.Path, -1) {
 		return prior, nil
 	}
-	page, err := c.html(entry.Path, "index", shelf{entry.Name, "../", entry.Books}, prior.Digest)
+	page, err := c.html(entry.Path, "index", shelf{Name: entry.Name, Prefix: "../", Books: entry.Books}, prior.Digest)
 	return authorRecord{Digest: page.Digest, Signature: signature}, err
 }

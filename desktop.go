@@ -25,7 +25,7 @@ type desktop struct {
 	desktopUpdates
 	lang                                       uiLanguage
 	input, output, libraryName                 *tk.TEntryWidget
-	readers                                    *tk.VariableOpt
+	readers, pdfText, ocr                      *tk.VariableOpt
 	start, open, report, audit, repair, toggle *tk.TButtonWidget
 	status                                     *tk.TLabelWidget
 	bar                                        *tk.TProgressbarWidget
@@ -119,16 +119,33 @@ func newDesktop() *desktop {
 	read := frame.TCheckbutton(d.readers)
 	translate(read.Window, "Guardar texto EPUB y páginas de cómics (ocupa más espacio)", "Save EPUB text and comic pages (uses extra disk space)")
 	place(read, 9, 0, 2, "w", 7)
+	pdfOptions := frame.TFrame()
+	place(pdfOptions, 10, 0, 2, "ew", 1)
+	d.pdfText, d.ocr = tk.Variable("1"), tk.Variable("0")
+	index := pdfOptions.TCheckbutton(d.pdfText, tk.Command(func() {
+		if d.pdfText.Get() == "0" {
+			d.ocr.Set("0")
+		}
+	}))
+	scans := pdfOptions.TCheckbutton(d.ocr, tk.Command(func() {
+		if d.ocr.Get() == "1" {
+			d.pdfText.Set("1")
+		}
+	}))
+	translate(index.Window, "Indexar texto de los PDF", "Index PDF text")
+	translate(scans.Window, "OCR local para escaneos (Tesseract)", "Local OCR for scans (Tesseract)")
+	tk.Pack(index, scans, tk.Side("left"), tk.Padx("0 10"))
+	d.controls = append(d.controls, index.Window, scans.Window)
 	d.desktopUpdates = newDesktopUpdates()
 	d.updateButton = frame.TCheckbutton(d.autoUpdate, tk.Command(d.toggleUpdates))
 	translate(d.updateButton.Window, "Buscar actualizaciones en GitHub al iniciar", "Check GitHub for updates at startup")
-	place(d.updateButton, 10, 0, 2, "w", 0)
+	place(d.updateButton, 11, 0, 2, "w", 4)
 	d.bar = frame.TProgressbar(tk.Mode("determinate"), tk.Maximum(100))
-	place(d.bar, 11, 0, 2, "ew", 9)
+	place(d.bar, 12, 0, 2, "ew", 9)
 	d.status = frame.TLabel(tk.Wraplength(545), tk.Justify("left"))
-	place(d.status, 12, 0, 2, "ew", 6)
+	place(d.status, 13, 0, 2, "ew", 6)
 	buttons := frame.TFrame()
-	place(buttons, 13, 0, 2, "ew", 6)
+	place(buttons, 14, 0, 2, "ew", 6)
 	d.start = buttons.TButton(tk.Style("Accent.TButton"), tk.Command(func() { d.begin(false, false) }))
 	d.open = buttons.TButton(tk.Command(func() { d.openPage("index.html") }))
 	d.report = buttons.TButton(tk.Command(func() { d.openPage("report.html") }))
@@ -137,7 +154,7 @@ func newDesktop() *desktop {
 	translate(d.report.Window, "Ver informe", "View report")
 	tk.Pack(d.start, d.open, d.report, tk.Side("left"), tk.Padx("0 6"))
 	tools := frame.TFrame()
-	place(tools, 14, 0, 2, "ew", 2)
+	place(tools, 15, 0, 2, "ew", 2)
 	d.audit = tools.TButton(tk.Command(func() { d.begin(true, false) }))
 	d.repair = tools.TButton(tk.Command(func() {
 		if tk.MessageBox(tk.Type("yesno"), tk.Default("no"), tk.Icon("question"), tk.Title("Booksing"),
@@ -191,6 +208,7 @@ func (d *desktop) begin(audit, repair bool) {
 		return
 	}
 	opt := options{input: d.input.Textvariable(), output: d.output.Textvariable(), libraryName: d.libraryName.Textvariable(),
+		noPDFText: d.pdfText.Get() == "0", ocr: d.ocr.Get() == "1",
 		readers: d.readers.Get() == "1", lang: d.lang, audit: audit, repair: repair}
 	if strings.TrimSpace(opt.input) == "" || strings.TrimSpace(opt.output) == "" {
 		d.status.Configure(tk.Txt(d.lang.text("Elige las dos carpetas para continuar.", "Choose both folders to continue.")))

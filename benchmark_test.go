@@ -185,7 +185,8 @@ func BenchmarkCatalog(b *testing.B) {
 					check(b, generate(opt, io.Discard))
 				}
 				if scenario == "AddOne" {
-					check(b, im.inbox.WriteFile("next.pdf", makePDF("Next"), 0444))
+					pdf := pdfStreams("Next", "0.9 0.2 0.05 rg 0 0 180 240 re f\n0 0 0 rg BT /F1 12 Tf 12 200 Td (Next book) Tj ET\n")
+					check(b, im.inbox.WriteFile("next.pdf", pdf, 0444))
 					want++
 				}
 				var log bytes.Buffer
@@ -230,6 +231,9 @@ func BenchmarkCatalog(b *testing.B) {
 				if scenario == "AddOne" {
 					item := state.Books[state.Files["next.pdf"].Hash]
 					checkPDFCover(b, readFile(b, filepath.Join(opt.output, item.CoverPath)))
+					if item.IndexedPages != 1 || readPDFIndex(b, opt.output, item)[0] != "Next book" {
+						b.Fatal("missing PDF search text")
+					}
 				}
 				opt.audit = true
 				check(b, generate(opt, io.Discard))

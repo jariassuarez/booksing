@@ -1,0 +1,89 @@
+package pdfcover
+
+import (
+	"fmt"
+	"image"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/klippa-app/go-pdfium"
+	"github.com/klippa-app/go-pdfium/references"
+	"github.com/klippa-app/go-pdfium/requests"
+	"golang.org/x/text/unicode/norm"
+)
+
+type OCR func(image.Image) (string, error)
+
+// Text retains empty entries so that array positions always refer to physical
+// PDF pages. A problem on one page does not invalidate other searchable pages.
+func Text(r io.ReaderAt, size int64, pages int, ocr OCR) ([]string, error) {
+	return withDocument(r, size, func(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, timer *time.Timer) ([]string, error) {
+		const maxText = 32 << 20
+		const maxPages = 20000
+		var first error
+		var total int
+		text := make([]string, min(pages, maxPages))
+		for i := range text {
+			if !timer.Reset(20 * time.Second) {
+				return text, fmt.Errorf("PDF text extraction timed out")
+			}
+			page := requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: i}}
+			value, err := pageText(instance, page)
+			if err == nil && strings.TrimSpace(value) == "" && ocr != nil {
+				value, err = recognizePage(instance, page, timer, ocr)
+			}
+			if err != nil {
+				if first == nil {
+					first = err
+				}
+				continue
+			}
+			value = norm.NFC.String(strings.Join(strings.Fields(value), " "))
+			total += len(value)
+			if total > maxText {
+				return text, fmt.Errorf("PDF text exceeds limit")
+			}
+			text[i] = value
+		}
+		if pages > maxPages {
+			return text, fmt.Errorf("PDF exceeds page limit")
+		}
+		return text, first
+	})
+}
+
+func pageText(instance pdfium.Pdfium, page requests.Page) (string, error) {
+	loaded, err := instance.FPDFText_LoadPage(&requests.FPDFText_LoadPage{Page: page})
+	if err != nil {
+		return "", err
+	}
+	defer instance.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: loaded.TextPage})
+	count, err := instance.FPDFText_CountChars(&requests.FPDFText_CountChars{TextPage: loaded.TextPage})
+	if err != nil || count.Count == 0 {
+		return "", err
+	}
+	if count.Count < 0 || count.Count > 512<<10 {
+		return "", fmt.Errorf("invalid PDF text size")
+	}
+	result, err := instance.FPDFText_GetText(&requests.FPDFText_GetText{TextPage: loaded.TextPage, Count: count.Count})
+	if err != nil {
+		return "", err
+	}
+	return strings.Trim(result.Text, "\x00"), nil
+}
+
+func recognizePage(instance pdfium.Pdfium, page requests.Page, timer *time.Timer, ocr OCR) (string, error) {
+	rendered, err := instance.RenderPageInPixels(&requests.RenderPageInPixels{
+		Page: page, Width: 2000, Height: 2400, ImageFormat: requests.RenderImageFormatGrayscale,
+	})
+	if err != nil {
+		return "", err
+	}
+	defer rendered.Cleanup()
+	// The external recognizer has its own deadline. Allow for image encoding.
+	if !timer.Reset(time.Minute) {
+		return "", fmt.Errorf("PDF page rendering timed out")
+	}
+	return ocr(rendered.Result.RenderedImage)
+}

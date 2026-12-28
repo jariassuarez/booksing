@@ -9,7 +9,7 @@ Download the [Windows executable](https://github.com/jariassuarez/booksing/relea
 1. Choose **Carpeta de entrada** (Input folder) and select the folder containing your books. Booksing scans every level of subfolders and skips symbolic links.
 2. Choose **Carpeta de salida** (Output folder). Use a new or empty folder on the first run. Neither folder may contain the other.
 3. Optionally enter a **Nombre de la biblioteca** (Library name). It replaces Booksing in the header and browser tab of every page. Leave it blank to keep the saved name or use Booksing for a new library.
-4. Leave **Save EPUB text and comic pages** unchecked for a compact catalog. Enabling it can use substantial space, especially for comics. Click **Generar HTML** (Generate HTML).
+4. Leave **Save EPUB text and comic pages** unchecked for a compact catalog. Enabling it can use substantial space, especially for comics. **Index PDF text** is on by default. Local OCR is optional. Click **Generar HTML** (Generate HTML).
 5. Click **Abrir biblioteca** (Open library) to open `index.html` in your browser. **Ver informe** (View report) shows the outcome for each file.
 
 **Upgrading an existing library?** Choose a new, empty output folder for the smallest export. Reusing an old folder updates the links in place and leaves previous copies and extracted images on disk. Check that the new links work and that your originals are backed up before removing any older output yourself.
@@ -26,6 +26,14 @@ The library opens on **Todos los libros** (All books). Choose **Autores** (Autho
 
 Names sort as displayed, using the language selected for the catalog. Each book appears under its indexed author credit. Missing names are grouped under **Autor desconocido** (Unknown author). For an existing library, run **Generar HTML** again with the same folders and settings to add the directory.
 
+## Search inside PDFs
+
+Keep **Indexar texto de los PDF** (Index PDF text) enabled and generate the catalog. Open **Buscar en PDF** (Search PDFs) beside the format filter on the main shelf. Type words to find pages containing all of them. For consecutive words, select **Frase exacta** (Exact phrase) or use quotation marks such as `«renovación automática»`. Searches ignore case and accents. Click a result above its highlighted excerpt to open the original at that page in a browser with PDF page navigation support.
+
+For scans, install Tesseract locally with the Spanish (`spa`) or English (`eng`) language data. Make `tesseract` available on PATH or install it in `Program Files\Tesseract-OCR` on Windows. On Ubuntu, the packages are `tesseract-ocr`, `tesseract-ocr-spa` and `tesseract-ocr-eng`. Select **OCR local para escaneos** (Local OCR for scans) and generate again. Only pages without embedded text go through OCR. Booksing keeps the recognized text and discards the page images. OCR can miss words. The report lists searchable page counts per PDF.
+
+Search works from disk in a modern browser with gzip decompression support. **The compressed index contains readable document text.** Keep it private. To exclude PDF text, turn off indexing and choose a new output folder. Regenerating leaves unused indexes on disk.
+
 ## Storage and output
 
 For SMBv2 input, use a share that the operating system has already connected. On Windows choose a mapped drive or enter a UNC path such as `\\server\share\Books`. On Linux select the local mount point. Booksing accepts filesystem paths and leaves network credentials to the OS. A local output folder minimizes network traffic.
@@ -37,6 +45,7 @@ The catalog uses relative links for navigation and absolute `file:` links to the
 | `index.html` | Search by title, author, series, publisher, ISBN or language. Filter by format. |
 | `authors.html` and `authors/` | Alphabetical author directory and a separate offline page per author. |
 | `pages/` | One detail page per unique book with a link to the original file. Optional EPUB text appears here. |
+| `pdf-search.html` and `pdf-text/` | Offline PDF search and compressed per-document text indexes with page boundaries. |
 | `covers/` | Small JPEG thumbnails, including the first page of each readable PDF. |
 | `images/` | Individual comic images only when you enable the reader option. |
 | `report.html` | Filterable per-file results, including duplicates, excluded books and rejected files with reasons. |
@@ -73,6 +82,8 @@ For scripts, supply both folder paths. Running without arguments opens the deskt
 | `-repair` | Explicitly check and regenerate outputs. Changed generated files are set aside under `preserved-*`. Book-specific repairs require a verified source. |
 | `-retry PATH` | Reprocess a known relative input path even when its size and timestamp match. Use the spelling shown in the report. |
 | `-readers` | Include EPUB text and individual comic images. Off by default. |
+| `-pdf-text=false` | Skip PDF text indexing and omit the PDF search link. |
+| `-ocr` | Use local Tesseract on pages without text. Requires PDF text indexing. |
 | `-languages en,nl` | Limit results to matching metadata languages. By default all languages are included. |
 | `-max-size BYTES` | Skip larger files. The default is unlimited. |
 | `-workers N` | Choose 1–64 workers. Automatic mode uses up to 8. |

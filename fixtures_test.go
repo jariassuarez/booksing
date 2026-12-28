@@ -34,6 +34,14 @@ func makePDF(title string) []byte {
 
 // Give each page a distinct color so tests can identify the rendered page.
 func colorPDF(title string, colors ...string) []byte {
+	streams := make([]string, len(colors))
+	for i, rgb := range colors {
+		streams[i] = rgb + " rg 0 0 180 240 re f\n"
+	}
+	return pdfStreams(title, streams...)
+}
+
+func pdfStreams(title string, streams ...string) []byte {
 	var buf bytes.Buffer
 	buf.WriteString("%PDF-1.4\n")
 	objects := []string{
@@ -42,14 +50,13 @@ func colorPDF(title string, colors ...string) []byte {
 		fmt.Sprintf("<< /Title (%s) /Author (Sam Example) /Subject (A short note) >>", title),
 	}
 	var kids bytes.Buffer
-	for _, rgb := range colors {
+	for _, content := range streams {
 		fmt.Fprintf(&kids, "%d 0 R ", len(objects)+1)
-		content := rgb + " rg 0 0 180 240 re f\n"
 		objects = append(objects,
-			fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 180 240] /Resources << >> /Contents %d 0 R >>", len(objects)+2),
+			fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 180 240] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> >> >> /Contents %d 0 R >>", len(objects)+2),
 			fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(content), content))
 	}
-	objects[1] = fmt.Sprintf("<< /Type /Pages /Count %d /Kids [%s] >>", len(colors), kids.String())
+	objects[1] = fmt.Sprintf("<< /Type /Pages /Count %d /Kids [%s] >>", len(streams), kids.String())
 	var xref bytes.Buffer
 	fmt.Fprintf(&xref, "xref\n0 %d\n0000000000 65535 f \n", len(objects)+1)
 	for i, obj := range objects {
