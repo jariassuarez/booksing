@@ -13,6 +13,7 @@ require (
 	github.com/nwaples/rardecode/v2 v2.4.6
 	github.com/tetratelabs/wazero v1.12.0
 	golang.org/x/image v0.36.0
+	golang.org/x/mod v0.37.0
 	golang.org/x/net v0.57.0
 	golang.org/x/text v0.40.0
 	modernc.org/tk9.0 v1.75.5

@@ -6,9 +6,9 @@ Three single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 1
 
 | Scenario | Median | Observed range | Verified outcome |
 | --- | ---: | ---: | --- |
-| First generation | 1539.94 ms | 1537.12–1563.21 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
-| Rerun with one added PDF | 140.05 ms | 130.48–142.23 ms | 153 inputs reused, 146 distinct books |
-| Unchanged rerun | 13.06 ms | 12.38–13.11 ms | 153 inputs reused |
+| First generation | 1227.00 ms | 1215.31–1237.38 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
+| Rerun with one added PDF | 109.49 ms | 107.09–118.78 ms | 153 inputs reused, 146 distinct books |
+| Unchanged rerun | 10.71 ms | 10.37–12.13 ms | 153 inputs reused |
 
 The timer includes folder checks, manifest loading, file discovery, hashing new books, generating thumbnails, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 .` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 .` three times in separate processes. Enabling comic reader pages can require substantially more storage and processing time.
 

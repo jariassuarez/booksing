@@ -17,6 +17,8 @@ Run `bin/build-desktop.sh` on Linux x86-64 with curl and squashfs-tools installe
 
 With a graphical display, run `BOOKSING_TEST_GUI=1 go test -count=1 -run '^TestDesktop$' .` or prefix the command with `xvfb-run -a env` on headless Linux. Before shipping, check both desktop builds with the folder dialogs and default browser on their target platforms.
 
+Run `BOOKSING_TEST_RELEASE=1 go test -count=1 -run '^TestLiveRelease$' .` to verify both packages from the latest public GitHub release. The test installs into temporary files without executing the downloads. Retain the asset names and publish stable tags in `vMAJOR.MINOR.PATCH` format.
+
 For a live integration test and confirmed timing measurements, follow [Performance](docs/performance.md). For the UI workflow see [Web development](web/README.md).
 
 ## Coding principles

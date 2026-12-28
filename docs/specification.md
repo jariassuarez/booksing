@@ -4,6 +4,10 @@
 
 With no arguments, Booksing opens the Spanish desktop window. The user can switch to English, browse or type input and output folders, set a library name and opt into EPUB text and comic images. Generate, check and repair run one at a time. Repair requires confirmation in the window. Success enables links to the library and report.
 
+Desktop update checks are opt-in. The empty marker `Booksing/check-for-updates` in the user's configuration directory enables a background query to the latest GitHub release of `jariassuarez/booksing` at startup and when first selected. Disabling checks cancels pending requests. Only a higher stable semantic version prompts the user, and only while the UI is idle. CLI and server modes never check.
+
+With confirmation, the desktop downloads the matching Windows executable or Linux AppImage over HTTPS. It checks the byte count and SHA-256 against GitHub release metadata before replacing the program. Windows may retain a locked `.previous` executable until the next update. Restarting activates the installed release. Unpackaged builds can open the release page with confirmation.
+
 Automation accepts both `-input` and `-output` together. The `-lang` option selects the generated page language. The library name (`-name`) appears as escaped text in each header and after the page title in the browser tab. A blank name reuses the saved setting, defaulting to Booksing.
 
 The generator streams each new accepted file through SHA-256 without staging or copying its contents. It records rejections in the report. Each distinct digest gets one page under `pages/`. Navigation uses relative links. The original book link is an absolute, encoded `file:` URL for the first matching input in report order. A remaining duplicate takes over if that path disappears. Windows drive letters are part of the path and UNC servers are URL authorities.

@@ -93,7 +93,7 @@ func TestManualPageText(t *testing.T) {
 		}
 	}
 	index := string(readFile(t, path("index.html")))
-	if !strings.Contains(index, "Moon") || !strings.Contains(index, "Mi biblioteca") {
+	if !strings.Contains(index, "Moon") || !strings.Contains(index, "<h1>Biblioteca</h1>") {
 		t.Fatal("shelf was not updated")
 	}
 

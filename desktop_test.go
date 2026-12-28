@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,11 +19,15 @@ func TestDesktop(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("AppData", config)
 	d := newDesktop()
 	defer tk.Destroy(tk.App)
 	_, err := tk.NewTicker(20*time.Millisecond, d.poll)
 	check(t, err)
 	tk.Update()
+	testDesktopUpdates(t, d)
 	if d.start.Txt() != "Generar HTML" || d.readers.Get() != "0" || d.libraryName.Textvariable() != "" {
 		t.Fatal(d.start.Txt(), d.readers.Get())
 	}
@@ -70,7 +75,7 @@ func TestDesktop(t *testing.T) {
 	assertPage("authors.html", "Sam Example")
 	d.toggle.Invoke()
 	runButton(d.start, true)
-	assertPage("index.html", "Mi biblioteca")
+	assertPage("index.html", "<h1>Biblioteca</h1>")
 	assertPage("index.html", "<title>Biblioteca · Luz &amp; Mar</title>")
 	assertPage("authors.html", `aria-current="page">Autores`)
 	assertPage("report.html", "Indexado")
@@ -92,4 +97,52 @@ func TestDesktop(t *testing.T) {
 		t.Fatal(d.status.Txt())
 	}
 	assertPage("index.html", "edited")
+}
+
+func testDesktopUpdates(t *testing.T, d *desktop) {
+	t.Helper()
+	if d.autoUpdate.Get() != "0" || d.check != nil || updatesEnabled() {
+		t.Fatal("updates must be opt-in")
+	}
+	var downloads atomic.Int32
+	d.updater = mockUpdate(t, windowsAsset, "verified", &downloads)
+	prompts, accept := 0, false
+	d.confirm = func(msg string) bool {
+		prompts++
+		if !strings.Contains(msg, version) || !strings.Contains(msg, "99.10.0") {
+			t.Error(msg)
+		}
+		return accept
+	}
+	wait := func() {
+		t.Helper()
+		until := time.Now().Add(5 * time.Second)
+		for (d.running || d.check != nil) && time.Now().Before(until) {
+			tk.Update()
+			time.Sleep(time.Millisecond)
+		}
+		if d.running || d.check != nil {
+			t.Fatal("update timed out")
+		}
+	}
+	d.updateButton.Invoke()
+	if !updatesEnabled() || d.check == nil {
+		t.Fatal("did not save or start update checks")
+	}
+	d.updateButton.Invoke()
+	if updatesEnabled() || d.check != nil || prompts != 0 {
+		t.Fatal("disabling did not cancel pending check")
+	}
+	d.updateButton.Invoke()
+	wait()
+	if prompts != 1 || downloads.Load() != 0 || string(readFile(t, d.updater.target)) != "current" {
+		t.Fatal("declining the update must avoid the download")
+	}
+	accept = true
+	d.checkForUpdates()
+	wait()
+	if !d.installed || prompts != 2 || downloads.Load() != 1 || string(readFile(t, d.updater.target)) != "verified" || d.resultDir != "" {
+		t.Fatal(d.status.Txt())
+	}
+	d.updateButton.Invoke()
 }

@@ -14,6 +14,12 @@ Download the [Windows executable](https://github.com/jariassuarez/booksing/relea
 
 **Upgrading an existing library?** Choose a new, empty output folder for the smallest export. Reusing an old folder updates the links in place and leaves previous copies and extracted images on disk. Check that the new links work and that your originals are backed up before removing any older output yourself.
 
+## Update Booksing
+
+Enable **Buscar actualizaciones en GitHub al iniciar** (Check GitHub for updates at startup) in the desktop window. This setting is off by default and is saved for your user account. Booksing checks the [latest stable release](https://github.com/jariassuarez/booksing/releases/latest) when you enable it and each time you open the app. You can keep using the catalog offline.
+
+If a newer version is available, choose **Yes** to download and install it. Booksing verifies the package before replacing the Windows executable or Linux AppImage. Close and reopen Booksing to use the update. Choose **No** to skip it for this session. Unpackaged Linux builds offer to open the release page instead. If your installation folder is read-only, download the new package manually.
+
 ## Browse by author
 
 The library opens on **Todos los libros** (All books). Choose **Autores** (Authors) in the top toolbar for an alphabetical directory with book counts. Search for a name or jump to its initial. Select a name to show only that author's books, ordered by title. The search box and format filter still work within that selection. Choose **Todos los libros** to return to the whole collection.

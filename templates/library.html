@@ -73,7 +73,7 @@ th:first-child{width:45%}th:nth-child(2){width:20%}
 
 {{define "index"}}{{if .Name}}{{template "head" .Name}}{{else}}{{template "head" (tr "Biblioteca" "Library")}}{{end}}
 {{if .Name}}{{template "toolbar" "author"}}{{else}}{{template "toolbar" "books"}}{{end}}
-<main><h1>{{if .Name}}{{.Name}}{{else}}{{tr "Mi biblioteca" "My library"}}{{end}}</h1>
+<main><h1>{{if .Name}}{{.Name}}{{else}}{{tr "Biblioteca" "My library"}}{{end}}</h1>
 <div class="tools"><input type="search" id="query" placeholder="{{tr "Buscar por título, autor, serie o ISBN" "Search title, author, series or ISBN"}}" aria-label="{{tr "Buscar en la biblioteca" "Search library"}}">
 <select id="format" aria-label="{{tr "Filtrar por formato" "Filter by format"}}"><option value="">{{tr "Todos los formatos" "All formats"}}</option><option>EPUB</option><option>PDF</option><option>CBZ</option><option>CBR</option></select></div>
 <nav aria-label="{{tr "Resultados" "Results"}}"><span id="count" aria-live="polite">{{template "bookCount" (len .Books)}}</span><button id="prev" hidden>{{tr "Anterior" "Previous"}}</button><button id="next" hidden>{{tr "Siguiente" "Next"}}</button></nav>

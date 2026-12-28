@@ -19,9 +19,10 @@ import (
 //go:embed web/public/book.png
 var bookIcon []byte
 
-// All widget access stays on Tk's event thread. Only file processing runs
-// in the background. The size-one queue keeps progress updates bounded.
+// All widget access stays on Tk's event thread. File processing and update
+// requests run in the background. The progress queue stays bounded.
 type desktop struct {
+	desktopUpdates
 	lang                                       uiLanguage
 	input, output, libraryName                 *tk.TEntryWidget
 	readers                                    *tk.VariableOpt
@@ -37,8 +38,9 @@ type desktop struct {
 }
 
 type desktopResult struct {
-	message string
-	err     error
+	message   string
+	err       error
+	installed bool
 }
 
 func launchDesktop() error {
@@ -117,12 +119,16 @@ func newDesktop() *desktop {
 	read := frame.TCheckbutton(d.readers)
 	translate(read.Window, "Guardar texto EPUB y páginas de cómics (ocupa más espacio)", "Save EPUB text and comic pages (uses extra disk space)")
 	place(read, 9, 0, 2, "w", 7)
+	d.desktopUpdates = newDesktopUpdates()
+	d.updateButton = frame.TCheckbutton(d.autoUpdate, tk.Command(d.toggleUpdates))
+	translate(d.updateButton.Window, "Buscar actualizaciones en GitHub al iniciar", "Check GitHub for updates at startup")
+	place(d.updateButton, 10, 0, 2, "w", 0)
 	d.bar = frame.TProgressbar(tk.Mode("determinate"), tk.Maximum(100))
-	place(d.bar, 10, 0, 2, "ew", 9)
+	place(d.bar, 11, 0, 2, "ew", 9)
 	d.status = frame.TLabel(tk.Wraplength(545), tk.Justify("left"))
-	place(d.status, 11, 0, 2, "ew", 6)
+	place(d.status, 12, 0, 2, "ew", 6)
 	buttons := frame.TFrame()
-	place(buttons, 12, 0, 2, "ew", 6)
+	place(buttons, 13, 0, 2, "ew", 6)
 	d.start = buttons.TButton(tk.Style("Accent.TButton"), tk.Command(func() { d.begin(false, false) }))
 	d.open = buttons.TButton(tk.Command(func() { d.openPage("index.html") }))
 	d.report = buttons.TButton(tk.Command(func() { d.openPage("report.html") }))
@@ -131,7 +137,7 @@ func newDesktop() *desktop {
 	translate(d.report.Window, "Ver informe", "View report")
 	tk.Pack(d.start, d.open, d.report, tk.Side("left"), tk.Padx("0 6"))
 	tools := frame.TFrame()
-	place(tools, 13, 0, 2, "ew", 2)
+	place(tools, 14, 0, 2, "ew", 2)
 	d.audit = tools.TButton(tk.Command(func() { d.begin(true, false) }))
 	d.repair = tools.TButton(tk.Command(func() {
 		if tk.MessageBox(tk.Type("yesno"), tk.Default("no"), tk.Icon("question"), tk.Title("Booksing"),
@@ -142,14 +148,16 @@ func newDesktop() *desktop {
 	translate(d.audit.Window, "Comprobar integridad", "Check integrity")
 	translate(d.repair.Window, "Reparar…", "Repair…")
 	tk.Pack(d.audit, d.repair, tk.Side("left"), tk.Padx("0 6"))
-	d.controls = append(d.controls, d.libraryName.Window, read.Window, d.toggle.Window, d.start.Window, d.audit.Window, d.repair.Window)
+	d.controls = append(d.controls, d.libraryName.Window, read.Window, d.updateButton.Window, d.toggle.Window, d.start.Window, d.audit.Window, d.repair.Window)
 	d.translate()
 	d.busy(false)
+	d.checkForUpdates()
 	tk.WmProtocol(tk.App, "WM_DELETE_WINDOW", func() {
 		if d.running {
 			d.status.Configure(tk.Txt(d.lang.text("Espera a que termine el proceso antes de cerrar.", "Please wait for the operation to finish before closing.")))
 			return
 		}
+		d.stopChecking()
 		tk.Destroy(tk.App)
 	})
 	return d
@@ -216,6 +224,7 @@ func (d *desktop) begin(audit, repair bool) {
 
 func (d *desktop) poll() {
 	if !d.running {
+		d.pollUpdate()
 		return
 	}
 	select {
@@ -230,7 +239,11 @@ func (d *desktop) poll() {
 			d.bar.Configure(tk.Value(0))
 			result.message = d.lang.text("No se pudo completar la operación. ", "Could not finish. ") + result.err.Error()
 		} else {
-			d.resultDir = d.output.Textvariable()
+			if result.installed {
+				d.installed = true
+			} else {
+				d.resultDir = d.output.Textvariable()
+			}
 			d.bar.Configure(tk.Value(100))
 		}
 		d.status.Configure(tk.Txt(visibleText(result.message)))
@@ -264,20 +277,25 @@ func (d *desktop) openPage(name string) {
 	if err == nil {
 		_, err = os.Stat(file)
 	}
-	if err == nil {
-		var cmd *exec.Cmd
-		switch runtime.GOOS {
-		case "windows":
-			cmd = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", file)
-		case "darwin":
-			cmd = exec.Command("open", file)
-		default:
-			cmd = exec.Command("xdg-open", file)
-		}
-		if err = cmd.Start(); err == nil {
-			go cmd.Wait()
-			return
-		}
+	if err == nil && openBrowser(file) == nil {
+		return
 	}
 	d.status.Configure(tk.Txt(visibleText(d.lang.text("Abre el archivo en tu navegador. ", "Open this file in your browser. ") + file)))
+}
+
+func openBrowser(address string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", address)
+	case "darwin":
+		cmd = exec.Command("open", address)
+	default:
+		cmd = exec.Command("xdg-open", address)
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
 }
