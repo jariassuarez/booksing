@@ -13,5 +13,5 @@ build:
           paths:
             - '**/*.go'
             - go.*
-            - 'web/.output/**'
+            - 'web/embedded/**'
             - 'epub/*.go'

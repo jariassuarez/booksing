@@ -1,56 +1,82 @@
-# booksing
+# Booksing
 
-<img src="./gopher.png" width="350" alt="nerdy gopher">
-A tool to browse epubs.
+Create an offline HTML library from a folder of EPUB, PDF, CBZ and CBR files. Open Booksing on Windows or Linux, choose two folders and click **Generar HTML**. The window opens in Spanish. Click **English** to switch the interface and generated pages to English. The finished library works directly from disk without a server or internet connection.
 
-Kind of inspired by https://github.com/geek1011/BookBrowser/
+## Create a library
 
-## Installation
+Download the [Windows executable](https://github.com/jariassuarez/booksing/releases/latest/download/Booksing.exe) or [Linux AppImage](https://github.com/jariassuarez/booksing/releases/latest/download/Booksing-x86_64.AppImage) and double-click it. Both target 64-bit x86 computers. On Linux, enable **Allow executing file as program** in the file properties. The desktop needs X11 or XWayland. If FUSE is unavailable, you can run `./Booksing-x86_64.AppImage --appimage-extract-and-run` instead.
 
-Download an appropriate release from the [release](https://github.com/gnur/booksing/releases) page
+1. Choose **Carpeta de entrada** (Input folder) and select the folder containing your books. Booksing scans every level of subfolders and skips symbolic links.
+2. Choose **Carpeta de salida** (Output folder). Use a new or empty folder on the first run. Neither folder may contain the other.
+3. Leave the reader option enabled to include EPUB text and comic pages. Click **Generar HTML** (Generate HTML) and follow progress in the window.
+4. Click **Abrir biblioteca** (Open library) to open `index.html` in your browser. **Ver informe** (View report) shows the outcome for each file.
 
-## DISCLAIMER
+For SMBv2 input, use a share that the operating system has already connected. On Windows choose a mapped drive or enter a UNC path such as `\\server\share\Books`. On Linux select the local mount point. Booksing accepts filesystem paths and leaves network credentials to the OS. A local output folder minimizes network traffic.
 
-**_Please, please, please be careful. I'm pretty sure it shouldn't eat up your collection, but it might. If your are testing booksing, please copy your files into the import dir. Do not move them until you feel comfortable with booksing._**
+Copy the entire output folder to move the readable library. Keep the original folder paths for subsequent updates. To build the executables from source, see [Contributing](CONTRIBUTING.md).
 
-## Features
+| Output | Purpose |
+| --- | --- |
+| `index.html` | Search by title, author, series, publisher, ISBN or language. Filter by format. |
+| `pages/` | A detail page per unique book with a link to the original bytes. EPUBs include a plain-text reader, PDFs use the first page as a cover and open in the browser’s viewer and comics have page navigation. |
+| `books/` | Independent book copies and covers organized by author. |
+| `images/` | Local comic page images when included. |
+| `report.html` | Filterable per-file results, including duplicates, excluded books and rejected files with reasons. |
+| `failed/` | Copies of malformed inputs for inspection. |
+| `.booksing-catalog.json` | Private generation state for incremental runs and integrity checks. Keep this file with the output. |
 
-- Easy-to-use
-- List view
-- Automatic deletion of duplicates and unparsable epubs
-- Automatic sorting of books based on Author
-- Users meilisearch for blazing fast fuzzy search
+Every detail page has **Descargar original** (Download original) for the full book in its original format. PDF covers work even with reader pages disabled. The first PDF may take longer while the embedded renderer initializes. If a cover cannot be created, the title appears instead and the PDF remains available.
 
-## Configuration
+**Your originals stay in the input folder.** Booksing writes complete, independent copies and refuses to overwrite conflicting files. Exact duplicates share a catalog entry. Distinct editions with the same title remain separate. Allow space for copies, covers, text and comic images. Use a destination that supports hard links within its own filesystem. Keep an independent backup and run only one writer at a time.
 
-Set the following env vars to configure booksing:
+## Add more books
 
-| env var               | default                 | required | purpose                                                                                                             |
-| --------------------- | ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------- |
-| BOOKSING_BINDADDRESS  | `localhost:7132`        | :x:      | The bind address, if external access is needed this should be changed to `:7132`                                    |
-| BOOKSING_BOOKDIR      | `./books/`              | :x:      | The directory where books are stored after importing                                                                |
-| BOOKSING_FAILDIR      | `./failed`              | :x:      | The directory where books are moved if the import fails                                                             |
-| BOOKSING_IMPORTDIR    | `./import`              | :x:      | The directory where booksing will periodically look for books                                                       |
-| BOOKSING_LOGLEVEL     | `info`                  | :x:      | determines the loglevel, supported values: error, warning, info, debug                                              |
-| BOOKSING_MAXSIZE      | `0`                     | :x:      | If set, any epub larger than this size in bytes will be automatically deleted, can be useful with limited diskspace |
-| BOOKSING_TIMEZONE     | `Europe/Amsterdam`      | :x:      | Timezone used for storing all time information                                                                      |
-| BOOKSING_MEILIADDRESS | `http://localhost:7700` | :x:      | Address to find meilisearch                                                                                         |
-| BOOKSING_MEILISECRET  | `""`                    | :x:      | Secret to connect to meilisearch                                                                                    |
+Run the program again with the same folders. A new book gets a new page. Booksing reuses existing copies and detail pages when the relative source path, size, modification time and settings match. It still checks the directory tree and updates the catalog and report. Removed sources disappear from the listing. Existing output copies stay on disk.
 
-## Example first run
+Use **Comprobar integridad** (Check integrity) to verify files without changing them. If a generated file is damaged, **Reparar** (Repair) asks for confirmation before setting aside the changed output and rebuilding from verified originals.
 
+## Optional automation
+
+For scripts, supply both folder paths. Running without arguments opens the desktop window. The following examples use a Go build named `booksing`.
+
+```sh
+./booksing -input ./my-books -output ./library
+./booksing -audit -input ./my-books -output ./library
+./booksing -retry "History/Volume 2.pdf" -input ./my-books -output ./library
+./booksing -repair -input ./my-books -output ./library
 ```
 
-$ mkdir booksing booksing/failed booksing/import booksing/db
-$ cd booksing
-$ wget 'https://github.com/gnur/booksing/releases/download/v9.0.5/booksing_9.0.5_linux_x86_64.tar.gz'
-$ tar xzf booksing*
-$ mkdir books db failed import
-$ ./booksing &
-$ mv ~/library/*.epub import/
-# visit localhost:7132 to see the books in the interface
-```
+| Option | Behavior |
+| --- | --- |
+| `-lang es` or `-lang en` | Select Spanish (default) or English for the generated pages. This setting is independent of the language filter. |
+| `-audit` | Read-only check of indexed sources, managed copies, covers, reader images, book pages, index and report. Reports differences and exits nonzero when any are found. |
+| `-repair` | Explicitly check and regenerate outputs. Changed generated files are set aside under `preserved-*`. Book-specific repairs require a verified source. |
+| `-retry PATH` | Reprocess a known relative input path even when its size and timestamp match. Use the spelling shown in the report. |
+| `-readers=false` | Generate a lighter catalog with metadata and download links. Skip EPUB text and individual comic images. |
+| `-languages en,nl` | Limit results to matching metadata languages. By default all languages are included. |
+| `-max-size BYTES` | Skip larger files. The default is unlimited. |
+| `-workers N` | Choose 1–64 workers. Automatic mode uses up to 8. |
 
-## systemd unit file
+An EPUB preview follows the reading order and omits embedded scripts, original layout and illustrations. Download the original for full formatting. Unsupported or encrypted files may be rejected. For edits that preserve file size and modification time, use an audit or an explicit retry. The catalog contains book contents and the manifest includes local paths. Keep the output private.
 
-There is an example systemd unit file available on the releases page, can also be found in `includes/booksing.service`
+## Optional web service
+
+Run `./booksing serve` only if you want a shared web app with uploads and Meilisearch. See [server setup and upgrades](docs/server.md). Use separate storage for server mode and HTML exports.
+
+## Engineering guide
+
+- [Requirements and acceptance criteria](docs/requirements.md)
+- [Import and HTTP specification](docs/specification.md)
+- [Architecture decisions](docs/adr/README.md)
+- [Performance and reproducible benchmarks](docs/performance.md)
+- [Coding principles and verification](CONTRIBUTING.md)
+- [Feature opportunities](docs/improvements.md)
+- [Web development](web/README.md)
+
+## Credits
+
+- Patrick G created [BookBrowser](https://github.com/geek1011/BookBrowser).
+- Erwin de Keijzer developed [Booksing](https://github.com/gnur/booksing).
+- Juan developed the [desktop and offline library edition](https://github.com/jariassuarez/booksing).
+
+See the [MIT license](LICENSE).

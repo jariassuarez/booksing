@@ -1,39 +1,33 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"path"
+	"html"
+	"io"
+	"math"
 	"path/filepath"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
-	"strings"
-
+	"github.com/jariassuarez/booksing/v12/comic"
+	"github.com/jariassuarez/booksing/v12/epub"
+	"github.com/kennygrant/sanitize"
+	"github.com/ledongthuc/pdf"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
-
-	"github.com/gnur/booksing/epub"
-	"github.com/kennygrant/sanitize"
 )
 
 var yearRemove = regexp.MustCompile(`\((1|2)[0-9]{3}\)`)
 var drukRemove = regexp.MustCompile(`(?i)/ druk [0-9]+`)
 var filenameSafe = regexp.MustCompile("[^a-zA-Z0-9 -]+")
 
-type StorageLocation string
-
-var ErrFileAlreadyExists = errors.New("Target file already exists")
-var ErrCoverWriteFailed = errors.New("Failed to write cover")
-
-const (
-	FileStorage StorageLocation = "FILE"
-)
-
 // Book represents a book record in the database, regular "book" data with extra metadata
 type Book struct {
 	Hash        string
+	Format      string
+	Pages       int
 	Title       string
 	Author      string
 	Language    string
@@ -50,167 +44,125 @@ type Book struct {
 	SeriesIndex float64
 }
 
-type FileLocation struct {
-	Path string
+var contentTypes = map[string]string{
+	"epub": "application/epub+zip",
+	"pdf":  "application/pdf",
+	"cbz":  "application/vnd.comicbook+zip",
+	"cbr":  "application/vnd.comicbook-rar",
 }
 
-// NewBookFromFile creates a book object from a file
-func NewBookFromFile(bookpath string, baseDir string) (bk *Book, err error) {
-	epub, cover, err := epub.ParseFile(bookpath)
-	if err != nil {
-		fmt.Println(cover)
-		return nil, err
-	}
+func formatOf(filename string) string {
+	return strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
+}
 
-	book := Book{
-		Title:       epub.Title,
-		Author:      epub.Author,
-		Language:    epub.Language,
-		Description: epub.Description,
-		HasCover:    epub.HasCover,
-		Publisher:   epub.Publisher,
-		ISBN:        epub.ISBN,
-		Series:      epub.Series,
-		PublishDate: epub.PublishDate,
-		SeriesIndex: epub.SeriesIndex,
-	}
-
-	f, err := os.Open(bookpath)
-	if err != nil {
-		return nil, err
-	}
-
-	fp := bookpath
-
-	fi, err := f.Stat()
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	book.Added = fi.ModTime()
-	book.Size = fi.Size()
-
-	book.Title = Fix(book.Title, true, false)
-	book.Author = Fix(book.Author, true, true)
-	book.Language = FixLang(book.Language)
-	book.Description = sanitize.HTML(book.Description)
-
-	book.Hash = HashBook(book.Author, book.Title)
-
-	newBookPath := path.Join(baseDir, GetBookPath(book.Title, book.Author)+".epub")
-	if _, err := os.Stat(newBookPath); err == nil {
-		return &book, ErrFileAlreadyExists
-	}
-	baseDir = filepath.Dir(newBookPath)
-	err = os.MkdirAll(baseDir, 0755)
-	if err == nil {
-		_ = os.Rename(bookpath, newBookPath)
-		fp = newBookPath
-	}
-	book.Path = fp
-	if book.HasCover {
-		book.CoverPath = strings.Replace(fp, ".epub", ".jpg", 1)
-		err = os.WriteFile(book.CoverPath, cover, 0644)
+// parseBook reads metadata without changing the source stream's offset.
+func parseBook(r io.ReaderAt, size int64, filename string) (Book, []byte, error) {
+	b := Book{Format: formatOf(filename), Size: size}
+	var cover []byte
+	switch b.Format {
+	case "epub":
+		data, image, err := epub.Parse(r, size, "")
 		if err != nil {
-			return &book, ErrCoverWriteFailed
+			return Book{}, nil, err
 		}
+		b.Title, b.Author, b.Language = data.Title, data.Author, data.Language
+		b.Publisher, b.ISBN, b.PublishDate = data.Publisher, data.ISBN, data.PublishDate
+		b.Description = html.UnescapeString(sanitize.HTML(data.Description))
+		b.Series, b.SeriesIndex = data.Series, data.SeriesIndex
+		cover = image
+	case "pdf":
+		if err := readPDF(r, &b); err != nil {
+			return Book{}, nil, err
+		}
+	case "cbz", "cbr":
+		archive, err := comic.Open(r, size, b.Format)
+		if err != nil {
+			return Book{}, nil, err
+		}
+		cover, err = archive.Page(1)
+		if err != nil {
+			return Book{}, nil, err
+		}
+		info := archive.Metadata()
+		b.Title, b.Author, b.Language = info.Title, info.Writer, info.LanguageISO
+		b.Publisher, b.Description = info.Publisher, info.Summary
+		b.Series, b.Pages = info.Series, archive.Pages()
+		if n, err := strconv.ParseFloat(info.Number, 64); err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) {
+			b.SeriesIndex = n
+		}
+	default:
+		return Book{}, nil, fmt.Errorf("unsupported format %q", b.Format)
 	}
 
-	return &book, nil
+	if strings.TrimSpace(b.Title) != "" {
+		b.Title = normalizeName(b.Title, false)
+	}
+	b.Author = normalizeName(b.Author, true)
+	b.Language = FixLang(b.Language)
+	b.HasCover = len(cover) > 0
+	return b, cover, nil
 }
 
-func GetBookPath(title, author string) string {
-	author = filenameSafe.ReplaceAllString(author, "")
-	title = filenameSafe.ReplaceAllString(title, "")
-	if len(title) > 35 {
-		title = title[:30]
+func readPDF(r io.ReaderAt, b *Book) (err error) {
+	// Object resolution in the PDF reader can panic on malformed input.
+	defer func() {
+		if e := recover(); e != nil {
+			err = fmt.Errorf("invalid PDF metadata: %v", e)
+		}
+	}()
+	reader, err := pdf.NewReader(r, b.Size)
+	if err != nil {
+		return err
 	}
-	title = strings.TrimSpace(title)
-	author = strings.TrimSpace(author)
-	if len(author) == 0 {
-		author = "unknown"
+	b.Pages = reader.NumPage()
+	if b.Pages < 1 {
+		return fmt.Errorf("PDF has no pages")
 	}
-	if len(title) == 0 {
-		author = "unknown"
-	}
-	parts := strings.Split(author, " ")
-	firstChar := parts[len(parts)-1][0:1]
-	formatted := fmt.Sprintf("%s/%s/%s-%s", firstChar, author, author, title)
-	formatted = strings.Replace(formatted, " ", "_", -1)
-	formatted = strings.Replace(formatted, "__", "_", -1)
+	info := reader.Trailer().Key("Info")
+	b.Title, b.Author = info.Key("Title").Text(), info.Key("Author").Text()
+	b.Description = info.Key("Subject").Text()
+	b.Language = reader.Trailer().Key("Root").Key("Lang").Text()
+	return nil
+}
 
-	return formatted
+// The directory and stem are descriptive. The full digest distinguishes
+// editions, even when truncation or transliteration makes their names equal.
+func GetBookPath(title, author string) string {
+	name := func(s string, limit int) string {
+		s = strings.Join(strings.Fields(filenameSafe.ReplaceAllString(s, "")), "_")
+		if s == "" {
+			return "unknown"
+		}
+		return s[:min(len(s), limit)]
+	}
+	author = name(author, 75)
+	title = name(title, 75)
+	initial := author[strings.LastIndexByte(author, '_')+1:]
+	if initial == "" {
+		initial = author
+	}
+	return filepath.Join(initial[:1], author, fmt.Sprintf("%s-%s", author, title))
 }
 
 func FixLang(s string) string {
-	s = strings.ToLower(s)
-
+	s = strings.ToLower(strings.TrimSpace(s))
 	switch s {
-	case "nld":
-		s = "nl"
-	case "dutch":
-		s = "nl"
-	case "nederlands":
-		s = "nl"
-	case "nederland":
-		s = "nl"
-	case "nl-nl":
-		s = "nl"
-	case "nl_nl":
-		s = "nl"
-	case "dut":
-		s = "nl"
-
-	case "deutsch":
-		s = "de"
-	case "deutsche":
-		s = "de"
-	case "duits":
-		s = "de"
-	case "german":
-		s = "de"
-	case "ger":
-		s = "de"
-	case "de-de":
-		s = "de"
-	case "de_de":
-		s = "de"
-
-	case "english":
-		s = "en"
-	case "engels":
-		s = "en"
-	case "eng":
-		s = "en"
-	case "uk":
-		s = "en"
-	case "en-us":
-		s = "en"
-	case "en-gb":
-		s = "en"
-	case "en-en":
-		s = "en"
-	case "en_us":
-		s = "en"
-	case "en_gb":
-		s = "en"
-	case "en_en":
-		s = "en"
-	case "us":
-		s = "en"
+	case "nld", "dutch", "nederlands", "nederland", "nl-nl", "nl_nl", "dut":
+		return "nl"
+	case "deutsch", "deutsche", "duits", "german", "ger", "deu", "de-de", "de_de":
+		return "de"
+	case "english", "engels", "eng", "en-us", "en-gb", "en-en", "en_us", "en_gb", "en_en", "us":
+		return "en"
 	}
 	return s
 }
 
-func Fix(s string, capitalize, correctOrder bool) string {
-	if s == "" {
+func normalizeName(s string, author bool) string {
+	if strings.TrimSpace(s) == "" {
 		return "Unknown"
 	}
-	if capitalize {
-		c := cases.Title(language.Und, cases.NoLower)
-		s = c.String(s)
-	}
-	if correctOrder && strings.Contains(s, ",") {
+	s = cases.Title(language.Und, cases.NoLower).String(s)
+	if author && strings.Contains(s, ",") {
 		sParts := strings.Split(s, ",")
 		if len(sParts) == 2 {
 			s = strings.TrimSpace(sParts[1]) + " " + strings.TrimSpace(sParts[0])
@@ -219,11 +171,8 @@ func Fix(s string, capitalize, correctOrder bool) string {
 
 	s = yearRemove.ReplaceAllString(s, "")
 	s = drukRemove.ReplaceAllString(s, "")
-	s = strings.Replace(s, ".", " ", -1)
-	s = strings.Replace(s, "  ", " ", -1)
-	s = strings.TrimSpace(s)
-
-	return strings.Map(func(in rune) rune {
+	s = strings.ReplaceAll(s, ".", " ")
+	s = strings.Map(func(in rune) rune {
 		switch in {
 		case '“', '‹', '”', '›':
 			return '"'
@@ -234,4 +183,5 @@ func Fix(s string, capitalize, correctOrder bool) string {
 		}
 		return in
 	}, s)
+	return strings.Join(strings.Fields(s), " ")
 }

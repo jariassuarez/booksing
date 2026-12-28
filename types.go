@@ -2,35 +2,30 @@ package main
 
 import (
 	"errors"
-	"time"
+	"os"
 )
 
-var ErrNonUniqueResult = errors.New("query gave more then 1 result")
-var ErrNotFound = errors.New("query no results")
-var ErrDuplicate = errors.New("duplicate key")
+var ErrNotFound = errors.New("book not found")
 
 type SearchResult struct {
 	Items []Book
 	Total int64
 }
 
-// booksingApp holds all relevant global stuff for the booksing server
 type booksingApp struct {
-	searchDB       searchDB
-	bookDir        string
-	importDir      string
-	timezone       *time.Location
-	cfg            configuration
-	state          string
-	webHookEnabled bool
-	refreshChan    chan bool
+	searchDB searchDB
+	library  *os.Root
+	importer *importer
+	cfg      configuration
+}
+
+type bookWriter interface {
+	AddBooks([]Book) error
 }
 
 type searchDB interface {
-	AddBooks([]Book) error
-	GetBookCount() int
-	HasHash(string) (bool, error)
-	DeleteBook(string) error
+	bookWriter
+	GetBookCount() (int64, error)
 	GetBooks(string, int64, int64) (*SearchResult, error)
 	GetBook(string) (*Book, error)
 }

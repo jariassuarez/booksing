@@ -1,75 +1,33 @@
-# Nuxt 3 Minimal Starter
+# Booksing web client
 
-Look at the [Nuxt 3 documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
+The optional server runs with `booksing serve`. The standalone HTML generator uses `templates/library.html` and has no Nuxt dependency.
 
-## Setup
+The Vue interface is a client-rendered Nuxt app. It browses and searches the shared library, accepts uploads, shows metadata, opens PDFs and displays comic pages.
 
-Make sure to install the dependencies:
+## Development
 
-```bash
-# npm
-npm install
+From this directory, install the locked dependencies and run Nuxt.
 
-# pnpm
-pnpm install
-
-# yarn
-yarn install
-
-# bun
-bun install
-```
-
-## Development Server
-
-Start the development server on `http://localhost:3000`:
-
-```bash
-# npm
-npm run dev
-
-# pnpm
-pnpm run dev
-
-# yarn
-yarn dev
-
-# bun
+```sh
+bun install --frozen-lockfile
 bun run dev
 ```
 
-## Production
+Start the Go API from the repository root with `BOOKSING_BINDADDRESS=127.0.0.1:7133 go run . serve` and a configured Meilisearch service. The Nuxt dev server proxies `/api` to that address. Open [the development UI](http://127.0.0.1:3000).
 
-Build the application for production:
+For an isolated development session with Docker, curl, Bun and Air installed, run `bin/runLive.sh` from the repository root. It copies the fixtures, starts a local search container and runs both development servers. Its temporary data directory remains available after exit.
 
-```bash
-# npm
-npm run build
+## Release build
 
-# pnpm
-pnpm run build
-
-# yarn
-yarn build
-
-# bun
-bun run build
+```sh
+bun run typecheck
+bun run generate
+cd ..
+go build -o booksing .
 ```
 
-Locally preview production build:
+Nuxt writes the static site to `web/embedded/public`. The Go build embeds that directory. Regenerate the site after client changes. A Go build without the generated site exposes the API and returns HTTP 503 for the UI.
 
-```bash
-# npm
-npm run preview
+## Manual checks
 
-# pnpm
-pnpm run preview
-
-# yarn
-yarn preview
-
-# bun
-bun run preview
-```
-
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
+Try a query containing an ampersand, use Next and Previous, and reload the resulting URL. Check a query with no results and a disconnected search service. Upload a small supported file and refresh after indexing. Open a PDF, navigate a comic using both arrow keys, and verify that a downloaded file matches the input.

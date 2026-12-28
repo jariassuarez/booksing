@@ -1,0 +1,65 @@
+# Standalone generation and server API
+
+## Standalone generation
+
+With no arguments, Booksing opens the Spanish desktop window. The user can switch to English, browse or type input and output folders and choose whether to include EPUB text and comic images. Generate, check and repair run one at a time. Repair requires confirmation in the window. Success enables links to the library and report.
+
+Automation accepts both `-input` and `-output` together. The `-lang` option selects the generated page language. The same generator walks the input tree, processes regular EPUB, PDF, CBZ and CBR files and writes a static catalog. Each successful distinct digest gets a relative link under `pages/`. The searchable index and file report embed their styles and scripts. All links use files in the output tree.
+
+The manifest records the input root, interface language, book language filter, size limit, reader setting, source fingerprints, normalized metadata and generated file digests. Normal scans reuse matching receipts. Changing the policy triggers reprocessing. Each generated file is published individually. Keep the previous output intact until a replacement is ready. A file I/O failure appears in the window or causes a nonzero exit code in automation. Unfinished work can be retried.
+
+EPUB text is extracted as escaped text in spine order with a maximum of 2,048 items, 4 MiB per chapter and 32 MiB of chapter input per book. Comics use numbered local images. The original book copy remains available when an optional preview is unavailable. The format limits below also apply to standalone generation.
+
+The audit compares each indexed source and generated artifact against recorded SHA-256 digests. It is read-only unless repair is explicitly requested. Untracked files, excluded sources and rejected copies are outside the digest audit. Retry bypasses a selected source fingerprint. See [CLI options](../README.md#optional-automation).
+
+## Optional server
+
+### Import lifecycle
+
+1. Resolve the configured directories and reject overlap. Initialize the Meilisearch index, verify its `Hash` primary key and wait for any settings task. Load the versioned checkpoint.
+2. Walk regular files with case-insensitive extensions `.epub`, `.pdf`, `.cbz` and `.cbr`. One loop serializes startup, one-minute ticks and coalesced upload signals. It ignores provisional `.tmp` files.
+3. Match a checkpoint entry by relative source path, byte length and nanosecond modification time. Check the managed book or failed copy for expected size and any recorded cover for existence. An unchanged exclusion requires no output. Both modes revisit older PDF receipts without a cover once. Unavailable previews are recorded to avoid repeated rendering on unchanged scans.
+4. Reject excessive size before opening the book. Read metadata and optional artwork, normalize language and apply the configured allowlist. A nonempty allowlist excludes unknown languages unless it includes an empty entry.
+5. Copy the file to an exclusive temporary path while hashing it. Verify the byte count, sync and close it. Check that the open source and current path still identify the same file with the observed size and modification time. Publish with a hard link, then unlink the temporary name. Reuse an existing regular file only after verifying its digest.
+6. Send up to 256 unique documents per batch. A single collector waits for confirmation while workers can fill a bounded result queue. Task polling starts at 10 ms and backs off to 1 s. The polling deadline is five minutes with a 30 s client timeout per request.
+7. Save the next checkpoint by replacing the application-owned `.booksing-scan.json` atomically. The scope includes the three directories, server address, index name and creation time, language and size policies and time zone. Configuration values contribute to a digest. The checkpoint stores no API key or webhook URL.
+
+| Outcome | Managed output | Next scan |
+| --- | --- | --- |
+| Accepted | Author directory, descriptive stem, SHA-256 digest and extension, plus any cover | Skip once Meilisearch confirms success |
+| Identical content | One search ID for that digest | Skip recorded sources |
+| Filtered | No library copy | Reconsider if the source or filter changes |
+| Invalid format | Copy named by digest and extension in the failure directory | Reconsider if the source changes or the failed copy is missing |
+| Source change during copy, write conflict or I/O error | No replacement of existing files | Retry |
+| Failed, canceled or timed-out indexing task | Completed copies remain available for reuse | Resubmit on a later scan |
+
+An interruption may leave an ignored temporary file or a complete copy without a receipt. Replaying the same bytes uses the same ID. The checkpoint accelerates scans and does not replace backups. A scan does not hash unchanged contents or audit individual Meilisearch documents. Later edits that preserve size and timestamp, manual document removal and missing source files require operator attention.
+
+## Format rules
+
+- EPUB reads the first root package in `META-INF/container.xml`, the first title, creator, language, publisher and description, a validated ISBN, publication date, Calibre or EPUB 3 series and referenced cover. Limits are 256 KiB for the container and 4 MiB for the package. Missing or unsupported artwork leaves the book readable.
+- PDF reads the document information dictionary, catalog language and page count. The current reader accepts PDF 1.0–1.7 headers and needs a readable page tree. The importer renders the first page of the verified copy as a JPEG fitted to 480 × 640 pixels, preserving aspect ratio. Rendering runs locally with at most two workers, each limited to 128 MiB of WebAssembly memory and a 20-second execution timer. Compiled renderer code can be cached in the user cache directory. An unavailable preview or a PDF larger than the renderer’s 32-bit file range leaves a title card and a link to the PDF. Password prompts are unsupported.
+- CBZ uses ZIP. CBR uses a single RAR volume with a 32 MiB dictionary limit. Page candidates are regular JPEG, PNG, GIF or WebP files sorted in numeric filename order. The first page must be readable. Subsequent pages are checked on demand. Up to 10,000 pages and 1 MiB of optional `ComicInfo.xml` are supported. Solid RAR files can require reading preceding entries for each page.
+- Artwork and comic pages are limited to 16 MiB per entry and 40 million pixels. The server checks image headers and preserves the encoded bytes. Header validation cannot guarantee every pixel decodes.
+- The filename stem supplies a missing title and `Unknown` supplies a missing author. Searchable fields in priority order are `Title`, `Author`, `Series`, `ISBN`, `Publisher`, `Language`, `Format` and `Description`. `Added` comes from the source modification time.
+
+## HTTP API
+
+All endpoints are relative to the configured origin. Encode query values. GET endpoints also support HEAD.
+
+| Route | Request | Successful response |
+| --- | --- | --- |
+| `GET /api/count` | None | JSON with `total`, the indexed document count |
+| `GET /api/search` | Optional `q` for text, `l` for 1–100 results, `o` for nonnegative offset | JSON with `Items` and the estimated `Total`. Defaults are an empty query, 9 results and offset 0. |
+| `GET /api/cover` | `file` from the relative `CoverPath` | Image bytes |
+| `GET /api/download` | `hash` from the document | Attachment with format-specific content type and byte ranges |
+| `GET /api/read` | `hash` for a PDF, or `hash` and one-based `page` for a comic | Inline PDF with byte ranges or one page image |
+| `POST /api/add` | Multipart field `uploadFile` | HTTP 202 and `SUCCESS` once safely queued. Parsing and indexing happen asynchronously. |
+
+A search item contains `Hash`, `Format`, `Pages`, `Title`, `Author`, `Language`, `Description`, `Added`, `Path`, `Size`, `HasCover`, `CoverPath`, `Publisher`, `ISBN`, `Series`, `PublishDate` and `SeriesIndex`. The client receives the filename in `Path`. An empty result has `Items: []`. Meilisearch limits deep pagination and may estimate totals.
+
+An upload must match the extension's signature. A ZIP without an extension is treated as EPUB. The smaller of 256 MiB and any positive configured file limit applies, with 1 MiB of extra request overhead permitted. The inbox path is `uploads/<digest>/<filename>`.
+
+Malformed parameters return 400, missing books or pages 404, excessive uploads 413, unsupported formats 415 and unreadable comic pages 422. Search failures return 502 and disabled uploads return 503. A failed file write returns 500.
+
+When configured, a download GET starts a best-effort JSON POST containing `IPs`, `User` and `Hash`. The delivery timeout is ten seconds. Identity headers are attribution data. Access control belongs at the service boundary.

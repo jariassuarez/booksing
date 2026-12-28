@@ -1,0 +1,219 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Always import disposable copies. Restrict the input to the two fixture sets
+// and fail the run if the workload or the expected output changes.
+func fixtureLibrary(t testing.TB, db bookWriter) *importer {
+	t.Helper()
+	im := testImporter(t, t.TempDir(), db)
+	total := 0
+	for _, dir := range []string{"gutenberg", "odd-collection"} {
+		check(t, im.inbox.Mkdir(dir, 0755))
+		files, err := filepath.Glob(filepath.Join("testdata", "import", dir, "*.epub"))
+		check(t, err)
+		for _, path := range files {
+			check(t, im.inbox.WriteFile(filepath.Join(dir, filepath.Base(path)), readFile(t, path), 0444))
+			total++
+		}
+	}
+	if total != 153 {
+		t.Fatalf("expected 153 fixture inputs, found %d", total)
+	}
+	return im
+}
+
+func checkCorpus(t testing.TB, s scanStats) {
+	t.Helper()
+	if s != (scanStats{Indexed: 145, Duplicates: 7, Rejected: 1}) {
+		t.Fatalf("unexpected corpus outcome %+v", s)
+	}
+}
+
+func TestCorpus(t *testing.T) {
+	db := new(memoryIndex)
+	im := fixtureLibrary(t, db)
+	checkCorpus(t, im.refresh())
+	if db.calls != 1 || len(db.added) != 145 {
+		t.Fatal(db.calls, len(db.added))
+	}
+	hashes := make(map[string]bool)
+	for _, b := range db.added {
+		if hashes[b.Hash] || b.Hash == "" || b.Title == "" {
+			t.Fatal(b)
+		}
+		hashes[b.Hash] = true
+		if _, err := os.Stat(b.Path); err != nil {
+			t.Fatal(err)
+		}
+		if b.HasCover {
+			if _, err := os.Stat(b.CoverPath); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if s := im.refresh(); s != (scanStats{Skipped: 153}) || db.calls != 1 {
+		t.Fatal(s)
+	}
+}
+
+func quietBenchmark(b *testing.B) {
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	b.Cleanup(func() { slog.SetDefault(previous) })
+}
+
+func BenchmarkImport(b *testing.B) {
+	quietBenchmark(b)
+	b.Run("Cold", func(b *testing.B) {
+		for b.Loop() {
+			b.StopTimer()
+			db := new(memoryIndex)
+			im := fixtureLibrary(b, db)
+			b.StartTimer()
+			s := im.refresh()
+			b.StopTimer()
+			checkCorpus(b, s)
+			if db.calls != 1 || len(db.added) != 145 {
+				b.Fatal(db.calls, len(db.added))
+			}
+			b.StartTimer()
+		}
+	})
+	b.Run("Unchanged", func(b *testing.B) {
+		db := new(memoryIndex)
+		im := fixtureLibrary(b, db)
+		checkCorpus(b, im.refresh())
+		for b.Loop() {
+			if s := im.refresh(); s != (scanStats{Skipped: 153}) || db.calls != 1 {
+				b.Fatal(s)
+			}
+		}
+	})
+}
+
+// BenchmarkMeiliImport measures confirmed submissions on a disposable local
+// server. Use -benchtime=1x. Each iteration creates its own index.
+func BenchmarkMeiliImport(b *testing.B) {
+	quietBenchmark(b)
+	address := os.Getenv("BOOKSING_TEST_MEILI")
+	if address == "" {
+		b.Skip("set BOOKSING_TEST_MEILI to a disposable local server")
+	}
+	u, err := url.Parse(address)
+	check(b, err)
+	if u.Hostname() != "127.0.0.1" && u.Hostname() != "::1" {
+		b.Fatal("fixture benchmarks require a loopback address")
+	}
+	for _, scenario := range []string{"Cold", "RestartPlusOne", "Unchanged"} {
+		b.Run(scenario, func(b *testing.B) {
+			for b.Loop() {
+				b.StopTimer()
+				name := "booksing-bench-" + rand.Text()
+				connect := func() *meiliDB {
+					db, err := NewMeiliSearch(address, os.Getenv("BOOKSING_TEST_KEY"), name)
+					check(b, err)
+					return db
+				}
+				db := connect()
+				im := fixtureLibrary(b, db)
+				im.cfg.MeiliAddress, im.cfg.MeiliIndex = address, name
+				check(b, im.loadState(db.index.CreatedAt))
+				want := int64(145)
+				if scenario != "Cold" {
+					checkCorpus(b, im.refresh())
+				}
+				if scenario == "RestartPlusOne" {
+					check(b, im.inbox.WriteFile("next.pdf", makePDF("Lunar Odyssey"), 0444))
+					want++
+				}
+				b.StartTimer()
+				if scenario == "RestartPlusOne" {
+					db = connect()
+					im.writer = db
+					check(b, im.loadState(db.index.CreatedAt))
+				}
+				s := im.refresh()
+				b.StopTimer()
+				switch scenario {
+				case "Cold":
+					checkCorpus(b, s)
+				case "RestartPlusOne":
+					if s != (scanStats{Indexed: 1, Skipped: 153}) {
+						b.Fatal(s)
+					}
+					checkPDFCover(b, readFile(b, filepath.Join(im.cfg.BookDir, im.state.Files["next.pdf"].Cover)))
+				case "Unchanged":
+					if s != (scanStats{Skipped: 153}) {
+						b.Fatal(s)
+					}
+				}
+				count, err := db.GetBookCount()
+				check(b, err)
+				if count != want {
+					b.Fatalf("expected %d documents, got %d", want, count)
+				}
+				b.StartTimer()
+			}
+		})
+	}
+}
+
+// BenchmarkCatalog times standalone generation with offline readers enabled.
+// The input copies and audit are outside the timed interval.
+func BenchmarkCatalog(b *testing.B) {
+	quietBenchmark(b)
+	for _, scenario := range []string{"First", "Unchanged", "AddOne"} {
+		b.Run(scenario, func(b *testing.B) {
+			for b.Loop() {
+				b.StopTimer()
+				im := fixtureLibrary(b, new(memoryIndex))
+				opt := options{input: im.cfg.ImportDir, output: b.TempDir(), workers: 4, readers: true}
+				want := 145
+				if scenario != "First" {
+					check(b, generate(opt, io.Discard))
+				}
+				if scenario == "AddOne" {
+					check(b, im.inbox.WriteFile("next.pdf", makePDF("Next"), 0444))
+					want++
+				}
+				var log bytes.Buffer
+				b.StartTimer()
+				err := generate(opt, &log)
+				b.StopTimer()
+				check(b, err)
+				var state catalogState
+				check(b, json.Unmarshal(readFile(b, filepath.Join(opt.output, catalogManifest)), &state))
+				if len(state.Books) != want || len(state.Files) != want+8 {
+					b.Fatal("incorrect catalog size")
+				}
+				if scenario != "First" && !strings.Contains(log.String(), "153 reused") {
+					b.Fatal("unexpected reprocessing")
+				}
+				for _, item := range state.Books {
+					if item.Note != "" {
+						b.Fatal(item.Note)
+					}
+				}
+				if scenario == "AddOne" {
+					item := state.Books[state.Files["next.pdf"].Hash]
+					checkPDFCover(b, readFile(b, filepath.Join(opt.output, item.CoverPath)))
+				}
+				opt.audit = true
+				check(b, generate(opt, io.Discard))
+				b.StartTimer()
+			}
+		})
+	}
+}

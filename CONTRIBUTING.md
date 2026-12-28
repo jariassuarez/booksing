@@ -1,0 +1,44 @@
+# Contributing to Booksing
+
+## Local checks
+
+Run these commands from the repository root. The desktop generator embeds `templates/library.html`, the application icon and Tk. Builds require Go 1.25 or newer. The web build steps apply to optional server releases. Go tests use temporary directories and do not require a live search service by default.
+
+```sh
+gofmt -l *.go epub/*.go comic/*.go internal/*/*.go
+go mod tidy -diff
+go vet ./...
+go test -race ./...
+(cd web && bun install --frozen-lockfile && bun run typecheck && bun run generate)
+go build -o booksing .
+```
+
+Run `bin/build-desktop.sh` on Linux x86-64 with curl and squashfs-tools installed. It creates `dist/Booksing-x86_64.AppImage`, `dist/Booksing.exe` and `dist/SHA256SUMS`. To supply the pinned AppImage Type 2 runtime offline, set `APPIMAGE_RUNTIME` to its local path. Check the upstream digest when updating the runtime. The script runs the AppImage in extraction mode and checks its version against `VERSION`. The Windows build uses `-H=windowsgui` to avoid opening a console. For a native Windows build in PowerShell, run `go build -ldflags="-s -w -H=windowsgui" -o Booksing.exe .`.
+
+With a graphical display, run `BOOKSING_TEST_GUI=1 go test -count=1 -run '^TestDesktop$' .` or prefix the command with `xvfb-run -a env` on headless Linux. Before shipping, check both desktop builds with the folder dialogs and default browser on their target platforms.
+
+For a live integration test and confirmed timing measurements, follow [Performance](docs/performance.md). For the UI workflow see [Web development](web/README.md).
+
+## Coding principles
+
+| Principle | Apply it here |
+| --- | --- |
+| KISS | Keep scan ownership in one loop. Prefer direct control flow, ordinary Go values and one visible owner for each resource. |
+| YAGNI | Add a queue, cache, migration or new service only for a demonstrated workload or requirement. Document its failure behavior. |
+| DRY | Keep format detection and normalization in the book layer, image bounds in `internal/media`, and publication in `storage.go`. Route all uploads through the importer. |
+| Single responsibility | A parser reads metadata. Storage owns writes. The collector decides batch outcomes. HTTP handlers validate requests and choose responses. |
+| Open/closed | Add a format through the format dispatch and reader contract. Reuse shared storage, checkpoint and indexing behavior. |
+| Liskov substitution | A successful `AddBooks` means the backend confirmed the batch. Test doubles must preserve that guarantee and support failures. |
+| Interface segregation | Give the importer only `bookWriter`. Keep search and retrieval operations in the service boundary that needs them. |
+| Dependency inversion | Pass the writer into the importer. Confine SDK types to the search adapter and its startup wiring. |
+| Separation of concerns | Tk owns desktop widgets and Vue owns web controls. Keep the generator independent of both. Go owns import policy, search parameters, document lookup and file access. Keep deployment-specific values in configuration. |
+
+## Review checklist
+
+- Keep existing inbox files intact on success, malformed input, exclusion, duplicate content, interruption and downstream failure. Test conflicts using sentinel files and byte comparisons.
+- Check every write, close resources promptly, bound new goroutines and read sizes, and test the last partial batch. Add retry and restart coverage when changing state transitions.
+- Keep the persisted checkpoint compatible or version it deliberately. Document rebuild and rollback steps for storage or identity changes.
+- Use small, generated fixtures for new formats. Exercise supported files, unreadable metadata and missing optional fields. Verify downloads byte for byte.
+- Run the race detector when changing workers, channels or shared state. Confirm failure responses as well as successful requests.
+- Verify every measured outcome. Fix software or harness defects and rerun affected measurements before publishing. Report the workload, environment, exclusions and limitations.
+- Update the [requirements](docs/requirements.md), [specification](docs/specification.md) and [decision records](docs/adr/README.md) when a contract or trade-off changes.

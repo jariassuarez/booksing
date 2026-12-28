@@ -1,179 +1,189 @@
 <script setup lang="ts">
+interface Book {
+  Hash: string
+  Title: string
+  Author: string
+  Format: 'epub' | 'pdf' | 'cbz' | 'cbr'
+  Pages: number
+  Description: string
+  CoverPath: string
+  Series: string
+  SeriesIndex: number
+  Language: string
+  Publisher: string
+  ISBN: string
+}
 
-const books = ref([])
-const isOpen = ref(false)
+useHead({ title: 'Booksing' })
 const route = useRoute()
 const router = useRouter()
-const results = ref(0)
-
-const selectedBook = ref({})
-
-const total = await $fetch('/api/count', {
-  method: 'GET',
-  headers: {
-    'Content-Type': 'application/json'
-  }
+const pageSize = 9
+const books = ref<Book[]>([])
+const total = ref(0)
+const loading = ref(false)
+const failed = ref(false)
+const refresh = ref(0)
+const search = computed(() => typeof route.query.search === 'string' ? route.query.search : '')
+const offset = computed(() => {
+  const value = Number(route.query.offset)
+  return Number.isSafeInteger(value) && value > 0 ? value : 0
 })
-console.log(total)
-
-useHead({
-  title: 'booksing'
+const query = ref(search.value)
+watch(search, value => { query.value = value })
+watch(query, (value, _, cleanup) => {
+  if (value === search.value) return
+  const timer = setTimeout(() => router.replace({ query: value ? { search: value } : {} }), 200)
+  cleanup(() => clearTimeout(timer))
 })
-const query = ref(route.query.search ? route.query.search : '')
-const offset = ref(route.query.offset ? route.query.offset : 0)
-let lastSearch = query.value.toString()
 
-watch([query, offset], async () => {
-  if (query.value != lastSearch || parseInt(offset.value.toString()) < 0) {
-    offset.value = 0
-  }
-  lastSearch = query.value.toString()
-  if (query.value != '') {
-    router.push({ query: { search: query.value, offset: offset.value } })
-  }
-  let q = query.value
-  if (q.length < 2) {
-    router.push({})
+watch([search, offset, refresh], async ([q, o], _, cleanup) => {
+  const controller = new AbortController()
+  const { signal } = controller
+  cleanup(() => controller.abort())
+  loading.value = true
+  failed.value = false
+  try {
+    const params = new URLSearchParams({ q, o: String(o), l: String(pageSize) })
+    const response = await fetch('/api/search?' + params, { signal })
+    if (!response.ok) throw new Error('Search unavailable')
+    const data: { Items: Book[], Total: number } = await response.json()
+    if (signal.aborted) return
+    books.value = data.Items
+    total.value = data.Total
+  } catch {
+    if (signal.aborted) return
+    failed.value = true
     books.value = []
-    results.value = 0
-    return
+    total.value = 0
+  } finally {
+    if (!signal.aborted) loading.value = false
   }
+}, { immediate: true })
 
-  const response = await fetch('/api/search?q=' + q + '&o=' + offset.value, {
-    method: 'GET',
-    headers: {
-      'Content-Type': 'application/json'
-    }
-  })
-  const data = await response.json()
-  if (data.Items == undefined || data.Items.length == 0) {
-    books.value = []
-    return
+function move(delta: number) {
+  router.push({ query: { search: search.value, offset: Math.max(0, offset.value + delta) } })
+}
+
+const uploading = ref(false)
+const message = ref('')
+async function upload(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  const body = new FormData()
+  body.set('uploadFile', file)
+  uploading.value = true
+  message.value = ''
+  try {
+    const response = await fetch('/api/add', { method: 'POST', body })
+    message.value = response.ok ? 'Queued for indexing. Refresh the library in a moment.' : await response.text()
+  } catch {
+    message.value = 'Upload failed. Check the connection and try again.'
+  } finally {
+    input.value = ''
+    uploading.value = false
   }
-  books.value = data.Items
-  results.value = data.Total
-},
-  { immediate: true })
-
-function coverPath(file: string) {
-  return '/api/cover?file=' + file
 }
 
-function downloadLink(file: string) {
-  return '/api/download?hash=' + file
+const selected = ref<Book>()
+const opened = ref(false)
+const page = ref(0)
+const pageError = ref(false)
+function details(book: Book) {
+  selected.value = book
+  page.value = 0
+  opened.value = true
 }
-
-function showDetails(book: any) {
-  isOpen.value = true
-  selectedBook.value = book
+function showPage(n: number) {
+  if (!selected.value || n < 0 || n > selected.value.Pages) return
+  page.value = n
+  pageError.value = false
 }
-
-function fileName(file: string) {
-  return file.split('/').pop()
+function onKey(event: KeyboardEvent) {
+  if (!opened.value || !page.value) return
+  if (event.key === 'ArrowRight') showPage(page.value + 1)
+  if (event.key === 'ArrowLeft' && page.value > 1) showPage(page.value - 1)
 }
-
-function nl2br(str: string) {
-  if (str.length >= 950) {
-    str = str.substring(0, 940) + '...\n(abbreviated)'
-  }
-  return (str + '').replace(/([^>\r\n]?)(\r\n|\n\r|\r|\n)/g, '$1<br>$2');
-}
+onMounted(() => window.addEventListener('keydown', onKey))
+onUnmounted(() => window.removeEventListener('keydown', onKey))
 </script>
 
-<style lang="css">
-.list-enter-active,
-.list-leave-active {
-  transition: all 0.5s ease;
-}
-
-.list-enter-from,
-.list-leave-to {
-  opacity: 0;
-}
-</style>
-
 <template>
-  <UContainer>
-    <div class="mt-10 sticky top-0 p-8 backdrop-brightness-125 rounded-3xl">
-      <UInput placeholder="enter search terms..." size="xl" v-model="query" />
-
-      <div class="grid grid-cols-3 mt-5">
-        <div>
-          <UButton @click="offset = offset - 9" v-if="offset > 0">prev</UButton>
-        </div>
-        <div class="flex justify-center">
-          <span v-if="results > 0">{{ results }} books found</span>
-        </div>
-        <div class="flex justify-end">
-          <UButton @click="offset += 9" v-if="(offset + 9) < results">next</UButton>
-        </div>
+  <UContainer class="py-8">
+    <header class="flex flex-wrap gap-4 justify-between items-center mb-6">
+      <h1 class="text-3xl font-semibold tracking-tight">Booksing</h1>
+      <div class="flex items-center gap-3">
+        <UButton color="gray" :loading="loading" @click="refresh++; message = ''">Refresh</UButton>
+        <label class="relative rounded-md bg-emerald-700 text-white text-sm font-medium px-4 py-2 focus-within:ring-2">
+          {{ uploading ? 'Uploading…' : 'Add book' }}
+          <input type="file" class="absolute inset-0 w-full opacity-0 cursor-pointer" accept=".epub,.pdf,.cbz,.cbr"
+            :disabled="uploading" @change="upload">
+        </label>
       </div>
-    </div>
-
-
-
-    <div class="mt-10">
-      <div v-if="books.length == 0" class="text-center">
-        <div v-if="query.length > 1" class="text-2xl">
-          <h1 class="text-2xl">No books found</h1>
-        </div>
-        <div v-else class="text-2xl">
-          <h1 class="text-4xl">Enter search terms to find books</h1>
-          <h2 class="text-xl">Currently serving {{ total.total }} books</h2>
-        </div>
-      </div>
-      <TransitionGroup name="list" tag="div" class="grid grid-cols-2 md:grid-cols-3 gap-4">
-        <div class="rounded-lg border" v-for="book in books" :key="book.Hash">
-          <div class="grid grid-cols-2 h-full" @click="showDetails(book)">
-            <div class="p-3 flex items-center text-justify w-full">
-              <img v-if="book.HasCover && book.CoverPath != ''" height="300px" :src="coverPath(book.CoverPath)" />
-              <img v-else height="300px" src="/book.png" />
-            </div>
-            <div class="flex items-center justify-center">
-              <span>
-                <h1 class="font-bold">{{ book.Title }}</h1>
-                <h2>{{ book.Author }}</h2>
-              </span>
-            </div>
-          </div>
-        </div>
-      </TransitionGroup>
+    </header>
+    <p v-if="message" role="status" class="mb-4">{{ message }}</p>
+    <UInput v-model="query" type="search" size="xl" aria-label="Search books"
+      placeholder="Search title, author, series or format" />
+    <nav class="flex gap-3 justify-between items-center my-5" aria-label="Search results">
+      <UButton color="gray" :disabled="!offset || loading" @click="move(-pageSize)">Previous</UButton>
+      <span class="text-sm" aria-live="polite">
+        <template v-if="loading">Searching…</template>
+        <template v-else-if="books.length">{{ offset + 1 }}–{{ offset + books.length }} of {{ total }}</template>
+      </span>
+      <UButton color="gray" :disabled="offset + pageSize >= total || loading" @click="move(pageSize)">Next</UButton>
+    </nav>
+    <p v-if="failed" role="alert">Search unavailable. Try refreshing the library.</p>
+    <p v-else-if="!books.length && !loading" class="text-center py-16">
+      {{ search || offset ? 'No books found.' : 'Add an EPUB, PDF, CBZ or CBR to start your library.' }}
+    </p>
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <button v-for="book in books" :key="book.Hash" type="button" @click="details(book)"
+        class="flex items-center gap-4 rounded-lg border dark:border-gray-700 p-4 text-left hover:border-emerald-600">
+        <img :src="book.CoverPath ? '/api/cover?file=' + encodeURIComponent(book.CoverPath) : '/book.png'"
+          alt="" loading="lazy" class="object-contain w-1/3 h-44 rounded">
+        <span class="min-w-0 break-words">
+          <span class="block text-xs tracking-wide uppercase text-emerald-700 dark:text-emerald-300">{{ book.Format }}</span>
+          <strong class="block my-1">{{ book.Title }}</strong>
+          <span class="text-sm">{{ book.Author }}</span>
+        </span>
+      </button>
     </div>
   </UContainer>
-  <USlideover v-model="isOpen">
 
-    <UCard class="flex flex-col flex-1"
-      :ui="{ body: { base: 'flex-1' }, ring: '', divide: 'divide-y divide-gray-100 dark:divide-gray-800' }">
-      <template #header>
-        <div class="flex items-center justify-between">
-          <h3 class="text-base font-semibold leading-6 text-gray-900 dark:text-white">
-            details
-          </h3>
-          <UButton color="gray" variant="ghost" icon="i-heroicons-x-mark-20-solid" class="-my-1"
-            @click="isOpen = false" />
-        </div>
-      </template>
-
-
-      <div class="flex-1">
-        <h1 class="text-2xl">{{ selectedBook.Title }}</h1>
-        <h2 class="text-xl">{{ selectedBook.Author }}</h2>
-
-        <div class="p-5 mt-4 italic backdrop-brightness-125">
-          <p v-html="nl2br(selectedBook.Description)"></p>
-        </div>
-        <div class="text-xs mt-7 ">
-          {{ fileName(selectedBook.Path) }}
-        </div>
+  <UModal v-model="opened" :fullscreen="page > 0">
+    <div v-if="selected && page" class="h-full flex flex-col bg-gray-950 text-white">
+      <div class="flex items-center justify-center flex-wrap gap-3 p-3">
+        <UButton color="gray" @click="showPage(0)">Details</UButton>
+        <UButton :disabled="page <= 1" @click="showPage(page - 1)">Previous</UButton>
+        <span>{{ page }} / {{ selected.Pages }}</span>
+        <UButton :disabled="page >= selected.Pages" @click="showPage(page + 1)">Next</UButton>
+        <UButton color="gray" @click="opened = false">Close</UButton>
       </div>
-
-
-      <template #footer>
-        <div class="flex justify-center">
-          <a :href="downloadLink(selectedBook.Hash)" class="p-3 bg-blue-500 text-white">download</a>
+      <p v-if="pageError" role="alert" class="text-center">This page could not be displayed.</p>
+      <img v-else :key="page" :src="'/api/read?hash=' + selected.Hash + '&page=' + page"
+        :alt="selected.Title + ', page ' + page" class="min-h-0 flex-1 object-contain" @error="pageError = true">
+    </div>
+    <article v-else-if="selected" class="p-6 space-y-4 break-words">
+      <div class="flex justify-between gap-4 items-start">
+        <div>
+          <h2 class="text-2xl font-semibold">{{ selected.Title }}</h2>
+          <p>{{ selected.Author }}</p>
         </div>
-      </template>
-    </UCard>
-
-  </USlideover>
+        <UButton color="gray" @click="opened = false">Close</UButton>
+      </div>
+      <p class="text-sm uppercase tracking-wide">
+        {{ [selected.Format, selected.Language, selected.Pages ? selected.Pages + ' pages' : ''].filter(Boolean).join(' · ') }}
+      </p>
+      <p v-if="selected.Series">{{ selected.Series }} {{ selected.SeriesIndex || '' }}</p>
+      <p class="whitespace-pre-line max-h-64 overflow-y-auto">{{ selected.Description }}</p>
+      <p class="text-sm">{{ [selected.Publisher, selected.ISBN].filter(Boolean).join(' · ') }}</p>
+      <div class="flex gap-3">
+        <UButton v-if="selected.Format === 'pdf'" :to="'/api/read?hash=' + selected.Hash" external target="_blank">
+          Read PDF
+        </UButton>
+        <UButton v-if="['cbz', 'cbr'].includes(selected.Format)" @click="showPage(1)">Read comic</UButton>
+        <UButton color="gray" :to="'/api/download?hash=' + selected.Hash" external>Download</UButton>
+      </div>
+    </article>
+  </UModal>
 </template>

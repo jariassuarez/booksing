@@ -1,219 +1,269 @@
 package main
 
 import (
-	"crypto/rand"
+	"bytes"
+	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
-	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/jariassuarez/booksing/v12/comic"
+	"github.com/jariassuarez/booksing/v12/internal/media"
 )
 
-func static(w http.ResponseWriter, r *http.Request) {
-	fsPublic, _ := fs.Sub(NuxtElements, "web/.output/public")
-	fs := http.FileServer(http.FS(fsPublic))
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-
-	p := r.URL.Path
-	if strings.HasSuffix(p, ".css") {
-		w.Header().Set("Content-Type", "text/css")
-	}
-	if strings.HasSuffix(p, ".js") {
-		slog.Info("serving js", "path", p)
-		w.Header().Set("Content-Type", "application/javascript")
-	}
-
-	fs.ServeHTTP(w, r)
+func (app *booksingApp) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/count", app.count)
+	mux.HandleFunc("GET /api/cover", app.getCover)
+	mux.HandleFunc("GET /api/download", app.downloadBook)
+	mux.HandleFunc("GET /api/read", app.readBook)
+	mux.HandleFunc("GET /api/search", app.searchAPI)
+	mux.HandleFunc("POST /api/add", app.addBook)
+	site := frontend()
+	mux.Handle("GET /{$}", site)
+	mux.Handle("GET /favicon.ico", site)
+	mux.Handle("GET /book.png", site)
+	mux.Handle("GET /_nuxt/", site)
+	return mux
 }
 
-func index(w http.ResponseWriter, r *http.Request) {
-	_, err := w.Write(NuxtIndexHTML)
-	if err != nil {
-		slog.Warn("failed to write index", "err", err)
-	}
-}
-
-func bookPNG(w http.ResponseWriter, r *http.Request) {
-	_, err := w.Write(BookPNG)
-	if err != nil {
-		slog.Warn("failed to write index", "err", err)
+func respond(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Warn("write JSON", "err", err)
 	}
 }
 
-type countResult struct {
-	Total int `json:"total"`
+func searchError(w http.ResponseWriter, err error) {
+	slog.Warn("search service unavailable", "err", err)
+	http.Error(w, "Search unavailable", http.StatusBadGateway)
 }
 
 func (app *booksingApp) count(w http.ResponseWriter, r *http.Request) {
-	count := app.searchDB.GetBookCount()
-	js, err := json.Marshal(countResult{Total: count})
+	count, err := app.searchDB.GetBookCount()
 	if err != nil {
-		slog.Warn("failed to marshal count", "err", err)
+		searchError(w, err)
+		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, err = w.Write(js)
-	if err != nil {
-		slog.Warn("failed to write index", "err", err)
-	}
-}
-
-func (app *booksingApp) getCover(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "public, max-age=86400, immutable")
-
-	//join the path with a slash to make sure it is an absolute path
-	//and the Join will also automatically clean out any path traversal characters
-	file := path.Join("/", r.URL.Query().Get("file"))
-
-	//join only with the bookDir after the first join so only files from the bookdir are served
-	file = path.Join(app.bookDir, file)
-
-	http.ServeFile(w, r, file)
-
+	respond(w, map[string]int64{"total": count})
 }
 
 func (app *booksingApp) searchAPI(w http.ResponseWriter, r *http.Request) {
-	var offset int64
-	var limit int64
+	q := r.URL.Query()
+	limit, offset := int64(9), int64(0)
 	var err error
-	offset = 0
-	limit = 9
-	q := r.URL.Query().Get("q")
-	off := r.URL.Query().Get("o")
-	if off != "" {
-		offset, err = strconv.ParseInt(off, 10, 64)
-		if err != nil {
-			offset = 0
-		}
+	if q.Has("l") {
+		limit, err = strconv.ParseInt(q.Get("l"), 10, 64)
 	}
-	if lim := r.URL.Query().Get("l"); lim != "" {
-		limit, err = strconv.ParseInt(lim, 10, 64)
-		if err != nil {
-			limit = 20
-		}
+	if err == nil && q.Has("o") {
+		offset, err = strconv.ParseInt(q.Get("o"), 10, 64)
 	}
-
-	var books *SearchResult
-
-	books, err = app.searchDB.GetBooks(q, limit, offset)
+	if err != nil || limit < 1 || limit > 100 || offset < 0 {
+		http.Error(w, "Invalid page", http.StatusBadRequest)
+		return
+	}
+	books, err := app.searchDB.GetBooks(q.Get("q"), limit, offset)
 	if err != nil {
-		slog.Warn("failed to search DB", "err", err)
-		//TODO: add error handling
+		searchError(w, err)
+		return
 	}
-
-	for i, b := range books.Items {
-		b.CoverPath = strings.TrimPrefix(b.CoverPath, app.bookDir)
-		books.Items[i] = b
+	if books.Items == nil {
+		books.Items = []Book{}
 	}
+	for i := range books.Items {
+		b := &books.Items[i]
+		b.Format = formatOf(b.Path)
+		b.Path = filepath.Base(b.Path)
+		b.CoverPath = filepath.ToSlash(app.libraryPath(b.CoverPath))
+		b.HasCover = b.CoverPath != ""
+	}
+	respond(w, books)
+}
 
-	w.Header().Set("Content-Type", "application/json")
-
-	js, _ := json.Marshal(books)
-	_, err = w.Write(js)
+// Paths in existing indexes may be relative to the original working directory.
+func (app *booksingApp) libraryPath(stored string) string {
+	if stored == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(stored)
 	if err != nil {
-		slog.Warn("failed to write search result", "err", err)
+		return ""
 	}
+	rel, err := filepath.Rel(app.cfg.BookDir, abs)
+	if err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	return rel
+}
 
+func (app *booksingApp) getCover(w http.ResponseWriter, r *http.Request) {
+	name := filepath.FromSlash(strings.TrimLeft(r.URL.Query().Get("file"), "/"))
+	switch formatOf(name) {
+	case "jpg", "jpeg", "png", "gif", "webp":
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if !filepath.IsLocal(name) || !regular(app.library, name, -1) {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeFileFS(w, r, app.library.FS(), filepath.ToSlash(name))
+}
+
+var documentID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,511}$`)
+
+func (app *booksingApp) openBook(w http.ResponseWriter, r *http.Request) (*os.File, os.FileInfo) {
+	hash := r.URL.Query().Get("hash")
+	if !documentID.MatchString(hash) {
+		http.Error(w, "Invalid book ID", http.StatusBadRequest)
+		return nil, nil
+	}
+	book, err := app.searchDB.GetBook(hash)
+	if errors.Is(err, ErrNotFound) {
+		http.NotFound(w, r)
+		return nil, nil
+	}
+	if err != nil {
+		searchError(w, err)
+		return nil, nil
+	}
+	name := app.libraryPath(book.Path)
+	if contentTypes[formatOf(name)] == "" || !regular(app.library, name, -1) {
+		http.NotFound(w, r)
+		return nil, nil
+	}
+	f, err := app.library.Open(name)
+	if err != nil {
+		http.NotFound(w, r)
+		return nil, nil
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		http.NotFound(w, r)
+		return nil, nil
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	return f, info
 }
 
 func (app *booksingApp) downloadBook(w http.ResponseWriter, r *http.Request) {
-
-	hash := r.URL.Query().Get("hash")
-
-	book, err := app.searchDB.GetBook(hash)
-	if err != nil {
-		slog.Error("could not find book", "err", err, "hash", hash)
+	f, info := app.openBook(w, r)
+	if f == nil {
 		return
 	}
-
-	if app.webHookEnabled {
-		//do this async so the user does not have to wait for the webhook to finish
-		go app.fireWebHook(webHookData{
-			IPs:  getIPFromRequest(r),
-			User: getUserFromRequest(r),
-			Hash: hash,
-		})
+	defer f.Close()
+	if app.cfg.WebHookURL != "" && r.Method == http.MethodGet {
+		go app.notifyDownload(r.Clone(context.Background()))
 	}
-
-	fName := path.Base(book.Path)
-	w.Header().Set("Content-Type", "application/epub+zip")
-	w.Header().Set("Content-Disposition",
-		fmt.Sprintf("attachment; filename=\"%s\"", fName))
-	http.ServeFile(w, r, book.Path)
+	w.Header().Set("Content-Type", contentTypes[formatOf(info.Name())])
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()}))
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }
 
-const maxUploadSize = 20 * 1024 * 1024 // 2 mb
-
-func (app *booksingApp) addBook(w http.ResponseWriter, r *http.Request) {
-
-	if err := r.ParseMultipartForm(maxUploadSize); err != nil {
-		fmt.Printf("Could not parse multipart form: %v\n", err)
-		renderError(w, "CANT_PARSE_FORM", http.StatusInternalServerError)
+func (app *booksingApp) readBook(w http.ResponseWriter, r *http.Request) {
+	f, info := app.openBook(w, r)
+	if f == nil {
 		return
 	}
+	defer f.Close()
+	format := formatOf(info.Name())
+	switch format {
+	case "pdf":
+		w.Header().Set("Content-Type", contentTypes[format])
+		w.Header().Set("Content-Disposition", "inline")
+		http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+	case "cbz", "cbr":
+		page, err := strconv.Atoi(r.URL.Query().Get("page"))
+		if err != nil || page < 1 {
+			http.Error(w, "Invalid page", http.StatusBadRequest)
+			return
+		}
+		archive, err := comic.Open(f, info.Size(), format)
+		if err != nil || page > archive.Pages() {
+			http.NotFound(w, r)
+			return
+		}
+		data, err := archive.Page(page)
+		if err != nil {
+			http.Error(w, "Could not read page", http.StatusUnprocessableEntity)
+			return
+		}
+		w.Header().Set("Content-Type", mime.TypeByExtension(media.ImageExt(data)))
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		http.ServeContent(w, r, "page", info.ModTime(), bytes.NewReader(data))
+	default:
+		http.Error(w, "Download this format to read it", http.StatusUnsupportedMediaType)
+	}
+}
 
-	// parse and validate file and post parameters
-	file, fileHeader, err := r.FormFile("uploadFile")
+const maxUploadSize int64 = 256 << 20
+
+func (app *booksingApp) addBook(w http.ResponseWriter, r *http.Request) {
+	if app.importer == nil {
+		http.Error(w, "Imports disabled", http.StatusServiceUnavailable)
+		return
+	}
+	limit := maxUploadSize
+	if app.cfg.MaxSize > 0 {
+		limit = min(limit, app.cfg.MaxSize)
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit+(1<<20))
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "File too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	file, header, err := r.FormFile("uploadFile")
 	if err != nil {
-		renderError(w, "INVALID_FILE", http.StatusBadRequest)
+		http.Error(w, "Missing uploadFile", http.StatusBadRequest)
 		return
 	}
 	defer file.Close()
-	// Get and print out file size
-	fileSize := fileHeader.Size
-	fmt.Printf("File size (bytes): %v\n", fileSize)
-	// validate file size
-	if fileSize > maxUploadSize {
-		renderError(w, "FILE_TOO_BIG", http.StatusBadRequest)
+	if header.Size > limit {
+		http.Error(w, "File too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	fileBytes, err := io.ReadAll(file)
+	name := filepath.Base(header.Filename)
+	format := formatOf(name)
+	var prefix [8]byte
+	n, _ := file.ReadAt(prefix[:], 0)
+	if format == "" && bytes.HasPrefix(prefix[:n], []byte("PK\x03\x04")) {
+		name, format = name+".epub", "epub"
+	}
+	signature := map[string]string{"epub": "PK\x03\x04", "cbz": "PK\x03\x04", "cbr": "Rar!\x1a\x07", "pdf": "%PDF-"}
+	if signature[format] == "" || !bytes.HasPrefix(prefix[:n], []byte(signature[format])) || !filepath.IsLocal(name) {
+		http.Error(w, "Unsupported file", http.StatusUnsupportedMediaType)
+		return
+	}
+	root := app.importer.inbox
+	tmp, digest, err := stage(root, file, header.Size)
+	if err == nil {
+		defer root.Remove(tmp)
+		err = publish(root, tmp, filepath.Join("uploads", digest, name), digest)
+	}
 	if err != nil {
-		renderError(w, "INVALID_FILE", http.StatusBadRequest)
+		slog.Warn("save upload", "err", err)
+		http.Error(w, "Cannot save file", http.StatusInternalServerError)
 		return
 	}
-
-	// check file type, detectContentType only needs the first 512 bytes
-	detectedFileType := http.DetectContentType(fileBytes)
-	slog.Info("File type detected as ", "filetype", detectedFileType)
-	switch detectedFileType {
-	case "application/zip":
-		break
-	default:
-		renderError(w, "INVALID_FILE_TYPE", http.StatusBadRequest)
-		return
-	}
-	fileName := randToken(12)
-
-	newFileName := fileName + ".epub"
-	newPath := filepath.Join(app.importDir, newFileName)
-	fmt.Printf("FileType: %s, File: %s\n", detectedFileType, newPath)
-	// write file
-	newFile, err := os.Create(newPath)
-	if err != nil {
-		renderError(w, "CANT_WRITE_FILE", http.StatusInternalServerError)
-		return
-	}
-	defer newFile.Close() // idempotent, okay to call twice
-	if _, err := newFile.Write(fileBytes); err != nil || newFile.Close() != nil {
-		renderError(w, "CANT_WRITE_FILE", http.StatusInternalServerError)
-		return
-	}
-	app.refreshChan <- true
-	w.Write([]byte("SUCCESS"))
-}
-func renderError(w http.ResponseWriter, message string, statusCode int) {
-	w.WriteHeader(statusCode)
-	w.Write([]byte(message))
-}
-
-func randToken(len int) string {
-	b := make([]byte, len)
-	rand.Read(b)
-	return fmt.Sprintf("%x", b)
+	app.importer.schedule()
+	w.WriteHeader(http.StatusAccepted)
+	io.WriteString(w, "SUCCESS")
 }

@@ -9,6 +9,7 @@ spec:
   loadBalancerClass: tailscale
   ports:
   - port: 80
+    targetPort: 7133
   selector:
     app: booksing
   type: LoadBalancer

@@ -1,13 +1,6 @@
-#!/bin/bash
-
-function log {
-    echo "> $(date +%T) $*"
-}
-
-log "generating static files"
-cd web;
-bun run generate -- --preset=static || exit 1
-cd -
-
-log "Building container and pushing"
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+(cd web && bun install --frozen-lockfile && bun run typecheck && bun run generate)
+go test ./...
 skaffold build

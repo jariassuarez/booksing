@@ -1,135 +1,125 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
-	"log/slog"
+	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/meilisearch/meilisearch-go"
 )
 
 type meiliDB struct {
-	db    *meilisearch.Client
 	index *meilisearch.Index
 }
 
-var stopWords = []string{"de", "het", "een", "the", "a", "an", "of", "and", "or", "in", "to", "for", "on", "at", "by"}
+var stopWords = []string{"a", "an", "and", "at", "by", "de", "een", "for", "het", "in", "of", "on", "or", "the", "to"}
+var searchable = []string{"Title", "Author", "Series", "ISBN", "Publisher", "Language", "Format", "Description"}
+
+func notFound(err error) bool {
+	var apiErr *meilisearch.Error
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
+}
 
 func NewMeiliSearch(host, key, indexName string) (*meiliDB, error) {
-
-	slog.Info("Creating meili search client", "host", host)
 	client := meilisearch.NewClient(meilisearch.ClientConfig{
-		Host: host,
-		//APIKey: key,
+		Host: strings.TrimRight(host, "/"), APIKey: key, Timeout: 30 * time.Second,
 	})
-
-	slog.Info("Creating meili search index", "index", indexName)
-	index := client.Index(indexName)
-	state, err := client.CreateIndex(&meilisearch.IndexConfig{
-		Uid:        indexName,
-		PrimaryKey: "Hash",
-	})
-	if err != nil {
-		slog.Warn("Failed to create index", "err", err)
+	index, err := client.GetIndex(indexName)
+	if notFound(err) {
+		task, err := client.CreateIndex(&meilisearch.IndexConfig{Uid: indexName, PrimaryKey: "Hash"})
+		if err != nil {
+			return nil, err
+		}
+		if err := waitTask(client.Index(indexName), task.TaskUID); err != nil {
+			return nil, err
+		}
+		index, err = client.GetIndex(indexName)
+		if err != nil {
+			return nil, err
+		}
+	} else if err != nil {
 		return nil, err
 	}
-
-	for {
-		slog.Info("Waiting for index to be created")
-		t, err := client.GetTask(state.TaskUID)
-		if err != nil {
-			return nil, fmt.Errorf("unable to retrieve meili task status: %w", err)
-		}
-		if t.Status == meilisearch.TaskStatusSucceeded || t.Status == meilisearch.TaskStatusFailed {
-			break
-		}
-		slog.Info("Index not ready yet", "status", t.Status)
-		time.Sleep(10 * time.Millisecond)
+	if index.PrimaryKey != "Hash" {
+		return nil, fmt.Errorf("index %s needs primary key Hash, got %q", indexName, index.PrimaryKey)
 	}
-
-	cur, err := index.GetStopWords()
+	settings, err := index.GetSettings()
 	if err != nil {
-		slog.Warn("Failed to get stopWords", "err", err)
 		return nil, err
 	}
-
-	slices.Sort(stopWords)
-
-	if slices.Equal(*cur, stopWords) {
-		slog.Info("StopWords are already set")
-	} else {
-		slog.Info("updating stopWords in database", "current", cur, "new", stopWords)
-		_, err = index.UpdateStopWords(&stopWords)
+	slices.Sort(settings.StopWords)
+	if !slices.Equal(settings.StopWords, stopWords) || !slices.Equal(settings.SearchableAttributes, searchable) {
+		task, err := index.UpdateSettings(&meilisearch.Settings{StopWords: stopWords, SearchableAttributes: searchable})
 		if err != nil {
-			slog.Warn("Failed to update stopWords", "err", err)
+			return nil, err
+		}
+		if err := waitTask(index, task.TaskUID); err != nil {
 			return nil, err
 		}
 	}
-
-	return &meiliDB{
-		db:    client,
-		index: index,
-	}, nil
+	return &meiliDB{index: index}, nil
 }
 
-func (db *meiliDB) GetBookCount() int {
+// An accepted task can still fail or be canceled. Only success commits a batch.
+func waitTask(index *meilisearch.Index, uid int64) error {
+	deadline := time.Now().Add(5 * time.Minute)
+	for delay := 10 * time.Millisecond; time.Now().Before(deadline); delay = min(delay*2, time.Second) {
+		task, err := index.GetTask(uid)
+		if err != nil {
+			return err
+		}
+		switch task.Status {
+		case meilisearch.TaskStatusSucceeded:
+			return nil
+		case meilisearch.TaskStatusEnqueued, meilisearch.TaskStatusProcessing:
+			time.Sleep(delay)
+		default:
+			return fmt.Errorf("Meilisearch task %d %s: %s", uid, task.Status, task.Error.Message)
+		}
+	}
+	return fmt.Errorf("Meilisearch task %d timed out", uid)
+}
+
+func (db *meiliDB) GetBookCount() (int64, error) {
 	stats, err := db.index.GetStats()
 	if err != nil {
-		return 0
+		return 0, err
 	}
-	return int(stats.NumberOfDocuments)
-}
-
-func (db *meiliDB) HasHash(h string) (bool, error) {
-	var doc Book
-	err := db.index.GetDocument(h, nil, &doc)
-	if doc.Hash == h {
-		return true, nil
-	}
-	return false, err
+	return stats.NumberOfDocuments, nil
 }
 
 func (db *meiliDB) GetBook(h string) (*Book, error) {
-	var b Book
-	err := db.index.GetDocument(h, nil, &b)
-	return &b, err
+	var book Book
+	err := db.index.GetDocument(h, nil, &book)
+	if notFound(err) {
+		return nil, ErrNotFound
+	}
+	return &book, err
 }
 
 func (db *meiliDB) AddBooks(books []Book) error {
-	//TODO: do something with task info or ignore?
-	_, err := db.index.AddDocuments(books)
-	return err
-}
-
-func (db *meiliDB) DeleteBook(hash string) error {
-	//TODO: do something with task info or ignore?
-	_, err := db.index.DeleteDocument(hash)
-	return err
+	task, err := db.index.AddDocuments(books)
+	if err != nil {
+		return err
+	}
+	return waitTask(db.index, task.TaskUID)
 }
 
 func (db *meiliDB) GetBooks(q string, limit, offset int64) (*SearchResult, error) {
-
-	var books []Book
-
-	resp, err := db.index.Search(q, &meilisearch.SearchRequest{
-		Limit:  limit,
-		Offset: offset,
-	})
+	raw, err := db.index.SearchRaw(q, &meilisearch.SearchRequest{Limit: limit, Offset: offset})
 	if err != nil {
 		return nil, err
 	}
-
-	for _, hit := range resp.Hits {
-		book, err := parseResult(hit)
-		if err != nil {
-			slog.Warn("Failed to decode book", "err", err)
-		}
-		books = append(books, *book)
+	var result struct {
+		Hits  []Book `json:"hits"`
+		Total int64  `json:"estimatedTotalHits"`
 	}
-
-	return &SearchResult{
-		Items: books,
-		Total: resp.EstimatedTotalHits,
-	}, nil
+	if err := json.Unmarshal(*raw, &result); err != nil {
+		return nil, err
+	}
+	return &SearchResult{Items: result.Hits, Total: result.Total}, nil
 }

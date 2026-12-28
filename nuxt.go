@@ -2,14 +2,20 @@ package main
 
 import (
 	"embed"
-	_ "embed"
+	"io/fs"
+	"net/http"
 )
 
-//go:embed web/.output/public/_nuxt/*
-var NuxtElements embed.FS
+//go:embed all:web/embedded
+var assets embed.FS
 
-//go:embed web/.output/public/index.html
-var NuxtIndexHTML []byte
-
-//go:embed web/.output/public/book.png
-var BookPNG []byte
+func frontend() http.Handler {
+	const dir = "web/embedded/public"
+	if _, err := fs.Stat(assets, dir+"/index.html"); err != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "UI unavailable. Run bun run generate in web and rebuild Booksing.", http.StatusServiceUnavailable)
+		})
+	}
+	public, _ := fs.Sub(assets, dir)
+	return http.FileServer(http.FS(public))
+}

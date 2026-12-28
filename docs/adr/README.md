@@ -1,0 +1,45 @@
+# Architecture decisions
+
+The following decisions are accepted for the current single-writer application. Each entry describes the constraint, the choice and its operational cost.
+
+## ADR 000 · Default to offline HTML
+
+A personal library should open directly on disk. A shared Go generator reads two folder settings, renders escaped HTML and writes a portable tree of relative links. The standalone manifest owns catalog metadata and artifact digests. A read-only integrity audit and explicit repair operate on that manifest. The program can reuse existing pages without a service.
+
+Full offline readers trade extra disk space for local access. Users can disable them. The optional server shares the import and storage layers and uses its own checkpoint and search adapter.
+
+## ADR 001 · Keep originals and publish immutable copies
+
+Inbox files may be the operator's only copies. The importer opens them for reading, writes an exclusive temporary file on the destination filesystem, checks the byte count and publishes with a hard link. Existing files are verified by digest. SHA-256 over the source bytes identifies the document and distinguishes editions. Filenames contain a readable author and title prefix.
+
+This requires extra disk space and hard-link support inside each destination. A metadata edit creates a new edition. Identical bytes with different names share a search ID. The operator controls retention.
+
+## ADR 002 · Persist server work separately from search
+
+Booksing needs fast restarts without making a network request per file. One versioned JSON checkpoint records source fingerprints and output locations. Its scope includes the index creation time and import policy. A scan publishes the checkpoint after processing results. An interrupted scan can repeat work safely because document IDs and published bytes are stable.
+
+Each scan still visits the directory tree. Same-size changes that preserve modification time can escape detection. Manual edits to the search index need explicit reconciliation. The single checkpoint favors a simple local deployment and a single writer.
+
+## ADR 003 · Bound parsing and confirm batches
+
+Directory discovery streams jobs to a fixed-size pool. Workers parse, normalize and store books. A single collector deduplicates results and submits batches of up to 256 documents. It records success only after the Meilisearch task succeeds. A bounded result channel lets file work continue while the collector waits.
+
+One slow backend can apply backpressure to the entire scan. A failed batch is retried as a unit. This bounds concurrent submissions and keeps failure handling reproducible.
+
+## ADR 004 · Read metadata and media on demand
+
+The EPUB reader inspects the container, referenced package and selected artwork. The PDF reader resolves document information and the page count. Embedded PDFium renders the first page from the verified copy. The comic reader lists archive members and reads individual images. Supported images retain their encoded bytes. The browser handles full PDF viewing. No extracted directory or conversion service is needed.
+
+Rendering one PDF page keeps the work bounded to the cover. Two independent WebAssembly runtimes limit simultaneous rendering and isolate timeouts. The renderer adds to the executable size and has a one-time compilation cost. There is no full-text search or EPUB layout engine. Reading late pages in solid RAR files can be relatively expensive.
+
+## ADR 005 · Keep search and HTTP contracts separate
+
+The Meilisearch adapter owns keys, settings, task state and typed JSON decoding. The importer depends only on batch submission. HTTP handlers present filenames and library-relative cover paths, open files under a rooted filesystem and support byte ranges. Vue renders descriptions as text and cancels superseded searches.
+
+The embedded UI and the API share an origin. Generated assets must exist at Go build time to ship the UI. API-only builds remain available for tests and development.
+
+## ADR 006 · Share one generator across desktop and automation
+
+The default Windows and Linux launch opens a Tk window. The desktop and automation entry points supply the same generation options and use the same manifest. A bounded progress channel passes the latest update to the UI thread. File processing runs in the background. The selected display language also controls the HTML templates.
+
+Tk increases executable size. The desktop works locally without starting a web service, and scripted builds can run without a display. The Windows build uses the GUI subsystem. Linux requires X11 or XWayland.

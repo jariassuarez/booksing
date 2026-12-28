@@ -1,152 +1,297 @@
 package main
 
 import (
-	"context"
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"os"
-	"path"
 	"path/filepath"
-	"runtime"
+	"slices"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
-	zglob "github.com/mattn/go-zglob"
-	"golang.org/x/sync/semaphore"
+	"github.com/jariassuarez/booksing/v12/internal/media"
+	"github.com/jariassuarez/booksing/v12/internal/pdfcover"
 )
 
-const (
-	stateUnlocked uint32 = iota
-	stateLocked
-)
+const batchSize = 256
 
-var (
-	locker = stateUnlocked
-)
+type importer struct {
+	inbox, library, failed *os.Root
+	cfg                    configuration
+	zone                   *time.Location
+	writer                 bookWriter
+	wake                   chan struct{}
+	state                  scanState
+	dirty                  bool
+}
 
-func (app *booksingApp) refreshLoop() {
-	app.refresh()
+// A single loop owns all scans and the checkpoint. Multiple uploads during
+// one scan need only one follow-up scan.
+func (im *importer) refreshLoop() {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
 	for {
+		im.refresh()
 		select {
-		case <-time.After(time.Minute):
-		case <-app.refreshChan:
-			app.refresh()
+		case <-ticker.C:
+		case <-im.wake:
 		}
 	}
 }
 
-func (app *booksingApp) refresh() {
-	if !atomic.CompareAndSwapUint32(&locker, stateUnlocked, stateLocked) {
-		slog.Warn("not refreshing because it is already running")
-		return
+func (im *importer) schedule() {
+	select {
+	case im.wake <- struct{}{}:
+	default:
 	}
-	slog.Info("Scanning import dir")
-	defer atomic.StoreUint32(&locker, stateUnlocked)
-	defer func() {
-		app.state = "idle"
+}
+
+type source struct {
+	path  string
+	stamp fileStamp
+}
+
+type outcome struct {
+	source
+	book   Book
+	record receipt
+	err    error
+	cached bool
+}
+
+type scanStats struct {
+	Indexed, Duplicates, Rejected, Skipped, Errors int
+}
+
+func (im *importer) refresh() scanStats {
+	start := time.Now()
+	stats := im.index(im.scan())
+	if stats.Indexed+stats.Duplicates+stats.Rejected+stats.Errors > 0 {
+		slog.Info("import scan", "indexed", stats.Indexed, "duplicates", stats.Duplicates,
+			"rejected", stats.Rejected, "skipped", stats.Skipped, "errors", stats.Errors,
+			"elapsed", time.Since(start))
+	}
+	return stats
+}
+
+// scan is shared by the standalone generator and the optional server.
+// The caller drains results before updating the source receipts.
+func (im *importer) scan() <-chan outcome {
+	jobs := make(chan source, im.cfg.Workers)
+	results := make(chan outcome, batchSize)
+	go func() {
+		defer close(jobs)
+		im.discover(jobs, results)
+	}()
+	var workers sync.WaitGroup
+	for i := 0; i < im.cfg.Workers; i++ {
+		workers.Go(func() {
+			for file := range jobs {
+				rec, book, err := im.process(file)
+				results <- outcome{source: file, record: rec, book: book, err: err}
+			}
+		})
+	}
+	go func() {
+		workers.Wait()
+		close(results)
 	}()
 
-	app.state = "indexing"
-	matches, err := zglob.Glob(filepath.Join(app.importDir, "/**/*.epub"))
-	if err != nil {
-		slog.Error("glob of all books failed", "err", err)
-		return
-	}
-
-	if len(matches) == 0 {
-		slog.Info("no new books found")
-		return
-	}
-	var books []Book
-	counter := 0
-
-	slog.Info("located books on filesystem, processing per batchsize", "total", len(matches), "bookdir", app.importDir)
-
-	ctx := context.TODO()
-	toProcess := len(matches)
-	bookQ := make(chan *Book)
-	sem := semaphore.NewWeighted(int64(runtime.GOMAXPROCS(0)))
-
-	for _, filename := range matches {
-		slog.Debug("parsing book", "f", filename)
-
-		go func(f string) {
-			if err := sem.Acquire(ctx, 1); err != nil {
-				slog.Error("failed to acquire semaphore", "err", err)
-			}
-			defer sem.Release(1)
-
-			book, err := NewBookFromFile(f, app.bookDir)
-			if err != nil {
-				slog.Error("failed to parse book", "err", err, "file", f)
-				app.moveBookToFailed(f)
-			}
-
-			bookQ <- book
-		}(filename)
-
-	}
-	processed := 0
-	for book := range bookQ {
-		processed++
-		if book == nil {
-			if processed == toProcess {
-				close(bookQ)
-			}
-			continue
-		}
-		if !app.keepBook(book) {
-			app.moveBookToFailed(book.Path)
-			if processed == toProcess {
-				close(bookQ)
-			}
-			continue
-		}
-		books = append(books, *book)
-		counter++
-		if len(books) == 50 || processed == toProcess {
-			err = app.searchDB.AddBooks(books)
-			if err != nil {
-				slog.Error("bulk insert into meili failed", "err", err)
-			}
-			books = []Book{}
-		}
-		slog.Debug("processed book", "counter", counter, "total", toProcess)
-		if processed == toProcess {
-			close(bookQ)
-		}
-
-	}
-	if len(books) > 0 {
-		slog.Error("This should absolutely not happen")
-		err = app.searchDB.AddBooks(books)
-		if err != nil {
-			slog.Info("bulk insert into meili failed", "err", err)
-		}
-	}
-
-	slog.Info("Done with refresh")
-
+	return results
 }
 
-func (app *booksingApp) moveBookToFailed(bookpath string) {
-	err := os.MkdirAll(app.cfg.FailDir, 0755)
-	if err != nil {
-		slog.Error("unable to create fail dir", "err", err)
-		return
-	}
-	globPath := strings.Replace(bookpath, ".epub", ".*", 1)
-	files, err := zglob.Glob(globPath)
-	if err != nil {
-		return
-	}
-
-	for _, f := range files {
-		filename := path.Base(f)
-		newBookPath := path.Join(app.cfg.FailDir, filename)
-		err = os.Rename(bookpath, newBookPath)
+func (im *importer) discover(jobs chan<- source, results chan<- outcome) {
+	err := fs.WalkDir(im.inbox.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		file := source{path: filepath.FromSlash(name)}
 		if err != nil {
-			slog.Error("unable to move book to faildir", "err", err, "faildir", app.cfg.FailDir, "bookpath", bookpath)
+			results <- outcome{source: file, err: err}
+			return nil
+		}
+		if !d.Type().IsRegular() || contentTypes[formatOf(name)] == "" {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			results <- outcome{source: file, err: err}
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		file.stamp = stamp(info)
+		if rec, ok := im.state.Files[file.path]; ok && rec.File == file.stamp && im.present(rec) {
+			results <- outcome{source: file, record: rec, cached: true}
+		} else {
+			jobs <- file
+		}
+		return nil
+	})
+	if err != nil {
+		results <- outcome{err: err}
+	}
+}
+
+// Only the collector writes the next checkpoint. A duplicate in the same scan
+// shares its batch's outcome. A failed batch leaves every source retryable.
+func (im *importer) index(results <-chan outcome) scanStats {
+	var stats scanStats
+	next := make(map[string]receipt, len(im.state.Files))
+	batch := make([]Book, 0, batchSize)
+	seen := make(map[string]bool)
+	for _, rec := range im.state.Files {
+		if rec.Hash != "" && !rec.needsPDFCover() {
+			seen[rec.Hash] = true
 		}
 	}
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		if err := im.writer.AddBooks(batch); err != nil {
+			slog.Error("index batch failed", "books", len(batch), "err", err)
+			stats.Errors += len(batch)
+		} else {
+			stats.Indexed += len(batch)
+			for _, b := range batch {
+				seen[b.Hash] = true
+			}
+		}
+		batch = batch[:0]
+	}
+	for res := range results {
+		switch {
+		case res.err != nil:
+			stats.Errors++
+			slog.Error("import failed", "file", res.path, "err", res.err)
+			continue
+		case res.cached:
+			stats.Skipped++
+		case res.book.Hash == "":
+			stats.Rejected++
+		default:
+			hash := res.book.Hash
+			if _, found := seen[hash]; found {
+				stats.Duplicates++
+			} else {
+				seen[hash] = false
+				batch = append(batch, res.book)
+				if len(batch) == batchSize {
+					flush()
+				}
+			}
+		}
+		next[res.path] = res.record
+	}
+	flush()
+	if stats.Errors > 0 {
+		for path, rec := range next {
+			if success, tried := seen[rec.Hash]; tried && !success {
+				delete(next, path)
+			}
+		}
+	}
+	if len(next) != len(im.state.Files) || len(next) != stats.Skipped {
+		im.state.Files = next
+		im.dirty = true
+	}
+	if im.dirty {
+		if err := im.saveState(); err != nil {
+			slog.Error("saving scan checkpoint", "err", err)
+			stats.Errors++
+		} else {
+			im.dirty = false
+		}
+	}
+	return stats
+}
+
+func (im *importer) process(file source) (receipt, Book, error) {
+	rec := receipt{File: file.stamp}
+	if im.cfg.MaxSize > 0 && file.stamp.Size > im.cfg.MaxSize {
+		rec.Reason = fmt.Sprintf("Size exceeds %d bytes", im.cfg.MaxSize)
+		slog.Info("skipping oversized book", "file", file.path)
+		return rec, Book{}, nil
+	}
+	f, err := im.inbox.Open(file.path)
+	if err != nil {
+		return rec, Book{}, err
+	}
+	defer f.Close()
+	book, cover, parseErr := parseBook(f, file.stamp.Size, file.path)
+	if parseErr != nil {
+		var pathErr *os.PathError
+		if errors.As(parseErr, &pathErr) {
+			return rec, Book{}, parseErr
+		}
+	} else if len(im.cfg.AcceptedLanguages) > 0 && !slices.Contains(im.cfg.AcceptedLanguages, book.Language) {
+		rec.Reason = fmt.Sprintf("Language %q excluded by filter", book.Language)
+		slog.Info("skipping language", "file", file.path, "language", book.Language)
+		return rec, Book{}, nil
+	}
+
+	dest := im.library
+	if parseErr != nil {
+		dest = im.failed
+	}
+	// Parse uses ReadAt, so the stream still starts at byte zero. Limit a
+	// concurrent append and verify the source after the copy, before publishing.
+	tmp, hash, err := stage(dest, io.NewSectionReader(f, 0, file.stamp.Size), file.stamp.Size)
+	if err != nil {
+		return rec, Book{}, err
+	}
+	defer dest.Remove(tmp)
+	info, err := f.Stat()
+	if err != nil {
+		return rec, Book{}, err
+	}
+	current, err := im.inbox.Lstat(file.path)
+	if err != nil || !os.SameFile(current, info) || stamp(info) != file.stamp {
+		return rec, Book{}, fmt.Errorf("source changed during import")
+	}
+	if parseErr != nil {
+		rec.Reason = parseErr.Error()
+		slog.Warn("invalid book", "file", file.path, "err", parseErr)
+		rec.Failed = hash + "." + formatOf(file.path)
+		return rec, Book{}, publish(dest, tmp, rec.Failed, hash)
+	}
+
+	book.Hash, book.Added = hash, info.ModTime().In(im.zone)
+	base := GetBookPath(book.Title, book.Author) + "-" + hash
+	// Keep the storage path stable when identical untitled files have different names.
+	if book.Title == "" {
+		name := filepath.Base(file.path)
+		book.Title = normalizeName(strings.TrimSuffix(name, filepath.Ext(name)), false)
+	}
+	rec.Hash, rec.Path = hash, base+"."+book.Format
+	if err := publish(dest, tmp, rec.Path, hash); err != nil {
+		return rec, Book{}, err
+	}
+	book.Path = filepath.Join(im.cfg.BookDir, rec.Path)
+	if book.Format == "pdf" {
+		// Read the verified copy, keeping random page reads off network shares.
+		copyFile, err := im.library.Open(rec.Path)
+		if err != nil {
+			return rec, Book{}, err
+		}
+		cover, err = pdfcover.FirstPage(copyFile, book.Size)
+		copyFile.Close()
+		if err != nil {
+			rec.Reason = "PDF cover unavailable"
+			slog.Warn(rec.Reason, "file", file.path, "err", err)
+		}
+		book.HasCover = len(cover) > 0
+	}
+	if book.HasCover {
+		rec.Cover = base + media.ImageExt(cover)
+		if err := store(dest, rec.Cover, bytes.NewReader(cover), int64(len(cover))); err != nil {
+			return rec, Book{}, err
+		}
+		book.CoverPath = filepath.Join(im.cfg.BookDir, rec.Cover)
+	}
+	return rec, book, nil
 }

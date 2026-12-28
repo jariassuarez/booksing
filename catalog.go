@@ -1,0 +1,331 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+const catalogManifest = ".booksing-catalog.json"
+
+type artifact struct {
+	Path   string
+	Digest string
+}
+
+type catalogItem struct {
+	Book
+	Detail      artifact
+	CoverDigest string
+	Images      []artifact `json:",omitempty"`
+	Note        string     `json:",omitempty"`
+}
+
+type catalogState struct {
+	Version        int
+	Source, Policy string
+	Files          map[string]receipt
+	Books          map[string]catalogItem
+	Index, Report  artifact
+}
+
+type catalog struct {
+	root    *os.Root
+	options options
+	out     io.Writer
+	old     catalogState
+	recheck map[string]bool
+}
+
+type fileResult struct{ Name, Status, Reason string }
+
+func (c *catalog) load(input string) error {
+	data, err := c.root.ReadFile(catalogManifest)
+	if errors.Is(err, fs.ErrNotExist) && !c.options.audit && !c.options.repair && c.options.retry == "" {
+		entries, err := fs.ReadDir(c.root.FS(), ".")
+		if err != nil {
+			return err
+		}
+		if len(entries) != 0 {
+			return errors.New(c.options.lang.text("Elige una carpeta de salida vacía o una biblioteca creada con Booksing.", "Choose an empty output folder or an existing Booksing catalog."))
+		}
+		c.old = catalogState{Version: 1, Source: input}
+		return c.save(c.old)
+	}
+	if err != nil {
+		return err
+	}
+	if !regular(c.root, catalogManifest, -1) || json.Unmarshal(data, &c.old) != nil || c.old.Version != 1 {
+		return errors.New(c.options.lang.text("No se reconoce el catálogo. Elige otra carpeta de salida.", "Unrecognized catalog. Choose another output folder."))
+	}
+	if c.old.Source != input {
+		return fmt.Errorf(c.options.lang.text("Esta biblioteca corresponde a %q. Elige otra carpeta de salida.", "This catalog belongs to %q. Choose another output folder."), c.old.Source)
+	}
+	if name := c.options.retry; name != "" {
+		if _, ok := c.old.Files[name]; !ok {
+			return fmt.Errorf("unknown source %q", name)
+		}
+	}
+	return nil
+}
+
+func (c *catalog) save(state catalogState) error {
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	tmp, digest, err := stage(c.root, bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return err
+	}
+	defer c.root.Remove(tmp)
+	if _, err := c.root.Lstat(catalogManifest); errors.Is(err, fs.ErrNotExist) {
+		return publish(c.root, tmp, catalogManifest, digest)
+	}
+	return c.root.Rename(tmp, catalogManifest)
+}
+
+// write publishes a complete generated file. Only replace a known version
+// of our own output. A user's edits require an explicit repair.
+func (c *catalog) write(path string, data []byte, previous string) (artifact, error) {
+	a := artifact{path, fmt.Sprintf("%x", sha256.Sum256(data))}
+	current, err := fileDigest(c.root, path)
+	if err == nil && current == a.Digest {
+		return a, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return a, store(c.root, path, bytes.NewReader(data), int64(len(data)))
+	}
+	if err != nil {
+		return a, err
+	}
+	if current != previous || previous == "" {
+		return a, fmt.Errorf(c.options.lang.text("Se ha modificado %q. Usa Reparar para conservar una copia y regenerar el archivo.", "Output %q was modified. Use Repair to keep a copy and regenerate the file."), path)
+	}
+	tmp, _, err := stage(c.root, bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return a, err
+	}
+	defer c.root.Remove(tmp)
+	return a, c.root.Rename(tmp, path)
+}
+
+func (c *catalog) build(im *importer) error {
+	policy := fmt.Sprintf("%d %q %t %s", im.cfg.MaxSize, im.cfg.AcceptedLanguages, c.options.readers, c.options.lang.text("es", "en"))
+	next := catalogState{Version: 1, Source: im.cfg.ImportDir, Policy: policy, Files: map[string]receipt{}, Books: map[string]catalogItem{}}
+	if c.old.Policy == policy {
+		im.state.Files = make(map[string]receipt, len(c.old.Files))
+		for name, rec := range c.old.Files {
+			if name == c.options.retry || rec.Hash != "" && rec.Hash == c.old.Files[c.options.retry].Hash || c.recheck[name] || c.recheck[rec.Hash] {
+				continue
+			}
+			if rec.Hash != "" {
+				item, ok := c.old.Books[rec.Hash]
+				if !ok || !regular(c.root, item.Detail.Path, -1) {
+					continue
+				}
+			}
+			im.state.Files[name] = rec
+		}
+	}
+	jobs := make(map[string]outcome)
+	var failures, cached int
+	var firstError error
+	for res := range im.scan() {
+		if res.err != nil {
+			if firstError == nil {
+				firstError = fmt.Errorf("%s · %w", res.path, res.err)
+			}
+			failures++
+			fmt.Fprintf(c.out, "Error  %s  %v\n", res.path, res.err)
+			continue
+		}
+		next.Files[res.path] = res.record
+		if c.options.notify != nil {
+			c.options.update(progress{current: len(next.Files), label: filepath.Base(res.path)})
+		}
+		if res.cached {
+			cached++
+			continue
+		}
+		status := "Copied"
+		if res.record.Failed != "" {
+			status = "Rejected"
+		} else if res.record.Hash == "" {
+			status = "Filtered"
+		}
+		fmt.Fprintf(c.out, "[%d] %s  %s  %s\n", len(next.Files), status, res.path, res.record.Reason)
+		if hash := res.record.Hash; hash != "" {
+			if prior, ok := jobs[hash]; !ok || res.path < prior.path {
+				jobs[hash] = res
+			}
+		}
+	}
+	if failures != 0 {
+		return fmt.Errorf(c.options.lang.text("Errores de importación (%d). Revisa %w", "Import errors (%d). Check %w"), failures, firstError)
+	}
+	if err := c.renderPages(jobs, im, next.Books); err != nil {
+		return err
+	}
+	names := make([]string, 0, len(next.Files))
+	for name := range next.Files {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	report := make([]fileResult, 0, len(names))
+	primary := map[string]bool{}
+	for _, name := range names {
+		rec := next.Files[name]
+		row := fileResult{Name: name, Reason: rec.Reason}
+		switch {
+		case rec.Failed != "":
+			row.Status = c.options.lang.text("Rechazado", "Rejected")
+		case rec.Hash == "":
+			row.Status = c.options.lang.text("Excluido", "Filtered")
+		case primary[rec.Hash]:
+			row.Status = c.options.lang.text("Duplicado", "Duplicate")
+		default:
+			primary[rec.Hash] = true
+			if _, ok := next.Books[rec.Hash]; !ok {
+				next.Books[rec.Hash] = c.old.Books[rec.Hash]
+			}
+			row.Status, row.Reason = c.options.lang.text("Indexado", "Indexed"), next.Books[rec.Hash].Note
+		}
+		report = append(report, row)
+	}
+	books := make([]catalogItem, 0, len(next.Books))
+	for _, b := range next.Books {
+		books = append(books, b)
+	}
+	slices.SortFunc(books, func(a, b catalogItem) int {
+		if n := strings.Compare(a.Title, b.Title); n != 0 {
+			return n
+		}
+		return strings.Compare(a.Hash, b.Hash)
+	})
+	var err error
+	next.Report, err = c.html("report.html", "report", report, c.old.Report.Digest)
+	if err != nil {
+		return err
+	}
+	next.Index, err = c.html("index.html", "index", books, c.old.Index.Digest)
+	if err != nil {
+		return err
+	}
+	if cached != len(report) || len(report) != len(c.old.Files) || c.old.Policy != policy || next.Index != c.old.Index || next.Report != c.old.Report {
+		if err := c.save(next); err != nil {
+			return err
+		}
+	}
+	if c.options.notify != nil {
+		c.options.update(progress{summary: fmt.Sprintf(c.options.lang.text("Libros %d · Archivos revisados %d · Reutilizados %d", "Books %d · Files checked %d · Reused %d"), len(books), len(report), cached)})
+	}
+	fmt.Fprintf(c.out, "%d books • %d files checked • %d reused. See report.html for individual results.\n", len(books), len(report), cached)
+	return nil
+}
+
+func fileDigest(root *os.Root, path string) (string, error) {
+	info, err := root.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("expected a regular file at %q", path)
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	digest := sha256.New()
+	if _, err := io.Copy(digest, file); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", digest.Sum(nil)), nil
+}
+
+// The default audit is read-only. Repair can set aside a damaged generated
+// file only when another verified source is available.
+func (c *catalog) audit(inbox *os.Root) (int, string) {
+	c.recheck = make(map[string]bool)
+	problems := 0
+	var first string
+	issue := func(path string) {
+		if problems == 0 {
+			first = path
+		}
+		problems++
+	}
+	verified := make(map[string]string)
+	for name, rec := range c.old.Files {
+		if rec.Hash == "" {
+			continue
+		}
+		digest, err := fileDigest(inbox, name)
+		if err != nil || digest != rec.Hash {
+			fmt.Fprintln(c.out, "Source missing or changed:", name)
+			c.recheck[name] = true
+			issue(name)
+		} else {
+			verified[rec.Hash] = name
+		}
+	}
+	check := func(a artifact, hash string) {
+		digest, err := fileDigest(c.root, a.Path)
+		if err == nil && digest == a.Digest {
+			return
+		}
+		issue(a.Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintln(c.out, "Missing:", a.Path)
+		} else {
+			fmt.Fprintln(c.out, "Changed or unreadable:", a.Path)
+		}
+		if !c.options.repair {
+			return
+		}
+		if hash != "" && verified[hash] == "" {
+			return
+		}
+		if hash != "" {
+			c.recheck[hash] = true
+		}
+		if err != nil {
+			return
+		}
+		dir := "preserved-" + rand.Text()
+		dest := filepath.Join(dir, filepath.Base(a.Path))
+		if err := c.root.Mkdir(dir, 0700); err != nil {
+			fmt.Fprintln(c.out, err)
+			return
+		}
+		if err := c.root.Rename(a.Path, dest); err != nil {
+			fmt.Fprintln(c.out, err)
+			return
+		}
+		fmt.Fprintln(c.out, "Preserved modified output at", dest)
+	}
+	check(c.old.Index, "")
+	check(c.old.Report, "")
+	for hash, item := range c.old.Books {
+		check(artifact{item.Path, hash}, hash)
+		check(item.Detail, hash)
+		if item.CoverPath != "" {
+			check(artifact{item.CoverPath, item.CoverDigest}, hash)
+		}
+		for _, a := range item.Images {
+			check(a, hash)
+		}
+	}
+	fmt.Fprintf(c.out, "Audit checked %d books, %d issue(s).\n", len(c.old.Books), problems)
+	return problems, first
+}

@@ -21,3 +21,9 @@ cmd/server/dist
 
 .env
 pkged.go
+
+# Local runtime data
+/books/
+/failed/
+/import/
+/meili_data/

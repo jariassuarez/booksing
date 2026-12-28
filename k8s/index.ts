@@ -1,14 +1,17 @@
 import * as fs from 'fs';
 import * as k8s from '@pulumi/kubernetes';
-import * as pulumi from '@pulumi/pulumi';
 import * as hash from 'object-hash';
 
 // Read the .env file and parse its contents into an object
 function parseEnvFile(envFilePath: string): { [key: string]: string } {
   const env = fs.readFileSync(envFilePath, 'utf-8');
-  return env.split('\n')
+  return env.split(/\r?\n/)
     .filter(line => line.trim() !== '' && !line.startsWith('#'))
-    .map(line => line.split('='))
+    .map(line => {
+      const equals = line.indexOf('=');
+      if (equals < 1) throw new Error('Invalid entry in booksing.env');
+      return [line.slice(0, equals).trim(), line.slice(equals + 1)];
+    })
     .reduce((envObj, [key, value]) => {
       envObj[key] = value;
       return envObj;
@@ -29,14 +32,14 @@ const configMapData = parseEnvFile(envFilePath);
 
 const cs = hash(configMapData,
   {
-    algorithm: 'md5',
-    encoding: 'base64'
-  }).substring(0, 6);
+    algorithm: 'sha256',
+    encoding: 'hex'
+  });
 
 // Create a ConfigMap with the parsed .env file contents
 const configMap = new k8s.core.v1.ConfigMap('booksing-config', {
   metadata: {
-    name: `booksing-config-${cs}`,
+    name: "booksing-config",
   },
   data: configMapData,
 }, { provider: out_dir });
@@ -52,6 +55,7 @@ const booksingTailscaleSvc = new k8s.core.v1.Service("booksingTailscale", {
     loadBalancerClass: "tailscale",
     ports: [{
       port: 80,
+      targetPort: 7133,
     }],
     selector: {
       app: "booksing",
@@ -94,6 +98,7 @@ const booksingDeployment = new k8s.apps.v1.Deployment("booksing", {
     },
     template: {
       metadata: {
+        annotations: { "booksing/config": cs },
         labels: {
           app: "booksing",
         },
@@ -107,6 +112,7 @@ const booksingDeployment = new k8s.apps.v1.Deployment("booksing", {
           }],
           image: "moon.goat-gecko.ts.net/gnur/booksing",
           name: "booksing",
+          args: ["serve"],
           ports: [{
             containerPort: 7133,
           }],

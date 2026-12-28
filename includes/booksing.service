@@ -1,35 +1,21 @@
 [Unit]
-Description=booksing
-Requires=network-online.target
+Description=Booksing library
+Wants=network-online.target
 After=network-online.target
 
 [Service]
+User=booksing
+Group=booksing
+StateDirectory=booksing
 WorkingDirectory=/var/lib/booksing
-
-Environment=GOMAXPROCS=4
-Environment=GIN_MODE=release
-
-Environment=BOOKSING_ACCEPTEDLANGUAGES="nl,en"
-Environment=BOOKSING_BINDADDRESS=":7132"
-Environment=BOOKSING_BOOKDIR="/var/lib/booksing/books"
-Environment=BOOKSING_DATABASEDIR="/var/lib/booksing/db"
-Environment=BOOKSING_FAILDIR="/var/lib/booksing/failed"
-Environment=BOOKSING_IMPORTDIR="/var/lib/booksing/import"
-Environment=BOOKSING_LOGLEVEL=info
-Environment=BOOKSING_MAXSIZE="50000000"
-Environment=BOOKSING_TIMEZONE="Europe/Amsterdam"
-Environment=BOOKSING_MEILIADDRESS="http://localhost:7700"
-Environment=BOOKSING_MEILISECRET="lksdjflakndsg"
-
-
-LimitNOFILE=65536
-
-Restart=always
-ExecStart=/usr/local/bin/booksing
-KillSignal=SIGINT
+Environment=BOOKSING_BINDADDRESS=127.0.0.1:7132
+Environment=BOOKSING_MEILIADDRESS=http://127.0.0.1:7700
+EnvironmentFile=-/etc/booksing.env
+ExecStart=/usr/local/bin/booksing serve
+Restart=on-failure
+RestartSec=5
 PrivateDevices=true
-ReadWriteDirectories=/var/lib/booksing
-
+NoNewPrivileges=true
 
 [Install]
 WantedBy=multi-user.target

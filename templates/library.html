@@ -1,0 +1,137 @@
+{{define "head"}}<!doctype html>
+<html lang="{{tr "es" "en"}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.}} · Booksing</title>
+<style>
+:root{color-scheme:light dark;--paper:#faf9f5;--ink:#172521;--muted:#586860;--rule:#d8dcd5;--accent:#155b47;--wash:#e6eee8}
+@media(prefers-color-scheme:dark){:root{--paper:#17211e;--ink:#f4f3ea;--muted:#b2beb6;--rule:#384b44;--accent:#98dcbd;--wash:#233b32}}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 clamp(16px,5vw,68px) 56px;max-width:1380px;color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif}
+header,nav,.tools{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{height:78px;border-bottom:1px solid var(--rule);justify-content:space-between}
+header strong{font: bold 23px Georgia,serif;letter-spacing:-.7px}
+a{color:var(--accent);text-underline-offset:4px}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+h1,h2,h3{font-family:Georgia,serif;line-height:1.13;overflow-wrap:anywhere}
+h1{font-size:clamp(34px,5vw,58px);font-weight:500;letter-spacing:-.035em;margin:40px 0 24px}
+h2{font-size:26px}
+p{margin:.5em 0;overflow-wrap:anywhere}
+small,.muted,label{color:var(--muted)}
+button,select,input,.action{font:inherit;padding:10px 16px;border:1px solid var(--rule);border-radius:8px;color:var(--ink);background:var(--paper)}
+button,select{cursor:pointer}
+button:disabled{opacity:.42;cursor:default}
+input{flex:1;min-width:160px}
+.action{text-decoration:none;display:inline-block;background:var(--accent);color:var(--paper);font-weight:600}
+nav{margin:24px 0;font-size:14px}
+nav span{margin-right:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(158px,42%),1fr));gap:36px 22px}
+.card{color:inherit;text-decoration:none;min-width:0}
+.card h3{margin:13px 0 5px;font-size:19px}
+.card:hover h3{text-decoration:underline;text-underline-offset:4px}
+.art{aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;border-radius:6px;overflow:hidden;background:var(--wash);padding:11px}
+.art img{height:100%;max-width:100%;object-fit:contain;filter:drop-shadow(0 3px 4px #0002)}
+.placeholder{display:grid;align-content:space-between;width:90%;height:100%;padding:12px;border:1px solid var(--accent);border-left-width:5px;border-radius:4px;font:18px/1.2 Georgia,serif;overflow:hidden;overflow-wrap:anywhere;color:var(--accent)}
+.format{font:600 11px/1.5 system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.card small{display:block;overflow-wrap:anywhere}
+.details{display:grid;grid-template-columns:minmax(150px,270px) 1fr;gap:clamp(20px,5vw,72px);margin:44px auto;max-width:1000px}
+.details h1{margin-top:8px}
+.description{white-space:pre-line;max-width:70ch}
+.reader{border-top:1px solid var(--rule);padding-top:28px;max-width:72ch;margin:auto;font:20px/1.75 Georgia,serif;white-space:pre-line;overflow-wrap:anywhere}
+.comic{width:100%;max-width:1000px;margin:0 auto;display:block}
+.sticky{position:sticky;top:0;padding:12px 0;justify-content:center;background:var(--paper);z-index:1}
+table{width:100%;border-collapse:collapse;table-layout:fixed;margin:24px 0}
+th,td{text-align:left;overflow-wrap:anywhere;border-bottom:1px solid var(--rule);padding:12px 8px;vertical-align:top}
+th:first-child{width:45%}th:nth-child(2){width:20%}
+[hidden]{display:none!important}
+@media(max-width:600px){.details{grid-template-columns:1fr}.details .art{width:52%;margin:auto}.grid{gap:26px 15px}table{font-size:13px}}
+</style></head><body>{{end}}
+
+{{define "index"}}{{template "head" (tr "Biblioteca" "Library")}}
+<header><strong>Booksing</strong><a href="report.html">{{tr "Informe de importación" "Import report"}}</a></header>
+<main><h1>{{tr "Mi biblioteca" "My library"}}</h1>
+<div class="tools"><input type="search" id="query" placeholder="{{tr "Buscar por título, autor, serie o ISBN" "Search title, author, series or ISBN"}}" aria-label="{{tr "Buscar en la biblioteca" "Search library"}}">
+<select id="format" aria-label="{{tr "Filtrar por formato" "Filter by format"}}"><option value="">{{tr "Todos los formatos" "All formats"}}</option><option>EPUB</option><option>PDF</option><option>CBZ</option><option>CBR</option></select></div>
+<nav aria-label="{{tr "Resultados" "Results"}}"><span id="count" aria-live="polite">{{len .}} {{if eq (len .) 1}}{{tr "libro" "book"}}{{else}}{{tr "libros" "books"}}{{end}}</span><button id="prev" hidden>{{tr "Anterior" "Previous"}}</button><button id="next" hidden>{{tr "Siguiente" "Next"}}</button></nav>
+<section id="shelf" class="grid">
+{{range .}}<a class="card" data-kind="{{.Format}}" data-key="{{.Title}} {{.Author}} {{.Series}} {{.ISBN}} {{.Publisher}} {{.Language}}" href="{{.Detail.Path}}">
+{{template "art" .}}<h3>{{.Title}}</h3><small>{{.Author}}</small><span class="format">{{.Format}}</span></a>
+{{end}}</section><p id="empty" hidden>{{tr "No se encontraron libros." "No matching books."}}</p></main>
+<script>
+const cards = Array.from(document.querySelectorAll('.card'))
+const query = document.getElementById('query'), format = document.getElementById('format')
+const prev = document.getElementById('prev'), next = document.getElementById('next')
+const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+const keys = cards.map(card => fold(card.dataset.key))
+const pageSize = 36
+const state = new URLSearchParams(location.hash.slice(1))
+query.value = state.get('q') || ''
+format.value = state.get('f') || ''
+let page = Math.max(0, Math.floor(Number(state.get('p')) || 0))
+function show() {
+  const words = fold(query.value).split(/\s+/).filter(Boolean)
+  const found = cards.filter((card,i) => (!format.value || card.dataset.kind === format.value.toLowerCase()) && words.every(word => keys[i].includes(word)))
+  page = Math.min(page, Math.max(0, Math.ceil(found.length / pageSize) - 1))
+  const start = page * pageSize, end = Math.min(start + pageSize, found.length)
+  cards.forEach(card => card.hidden = true)
+  found.slice(start,end).forEach(card => card.hidden = false)
+  document.getElementById('count').textContent = found.length ? (start+1)+'–'+end+{{tr " de " " of "}}+found.length : {{tr "0 libros" "0 books"}}
+  document.getElementById('empty').hidden = found.length > 0
+  next.hidden = prev.hidden = found.length <= pageSize
+  prev.disabled = page === 0
+  next.disabled = end >= found.length
+  const hash = new URLSearchParams({q:query.value,f:format.value,p:String(page)})
+  try { history.replaceState(null,'','#'+hash) } catch {}
+}
+query.oninput = format.onchange = () => { page = 0; show() }
+prev.onclick = () => { page--; show() }
+next.onclick = () => { page++; show() }
+show()
+</script></body></html>{{end}}
+
+{{define "art"}}<div class="art">{{if .CoverPath}}<img loading="lazy" src="{{.CoverPath}}" alt="">{{else}}<div class="placeholder"><span class="format">{{.Format}}</span><span>{{.Title}}</span></div>{{end}}</div>{{end}}
+
+{{define "detail"}}{{template "head" .Title}}
+<header><strong>Booksing</strong><a href="../index.html">{{tr "Todos los libros" "All books"}}</a></header>
+<main><section class="details">
+<div class="art">{{if .CoverPath}}<img src="../{{.CoverPath}}" alt="">{{else}}<div class="placeholder"><span class="format">{{.Format}}</span><span>{{.Title}}</span></div>{{end}}</div>
+<div><span class="format">{{.Format}} {{if .Language}} · {{.Language}}{{end}}{{if .Pages}} · {{.Pages}} {{if eq .Pages 1}}{{tr "página" "page"}}{{else}}{{tr "páginas" "pages"}}{{end}}{{end}}</span>
+<h1>{{.Title}}</h1><h2>{{.Author}}</h2>
+{{if .Series}}<p>{{.Series}} {{if .SeriesIndex}}#{{.SeriesIndex}}{{end}}</p>{{end}}
+<p class="muted">{{.Publisher}} {{if .ISBN}} · ISBN {{.ISBN}}{{end}}</p>
+<nav>{{if eq .Format "pdf"}}<a class="action" href="../{{.Path}}">{{tr "Leer PDF" "Read PDF"}}</a>{{else if or .Text .Images}}<a class="action" href="#read">{{tr "Leer ahora" "Read now"}}</a>{{end}}
+<a href="../{{.Path}}" download>{{tr "Descargar original" "Download original"}}</a></nav>
+{{if .Note}}<p class="muted">{{.Note}}</p>{{end}}
+<p class="description">{{.Description}}</p></div></section>
+{{if .Text}}<article class="reader" id="read">{{.Text}}</article>{{end}}
+{{if .Images}}<div id="read"><div class="tools sticky"><button id="prev">{{tr "Anterior" "Previous"}}</button><span id="number" aria-live="polite"></span><button id="next">{{tr "Siguiente" "Next"}}</button></div>
+{{range .Images}}<img loading="lazy" class="comic" src="../{{.Path}}" alt="{{tr "Página del cómic" "Comic page"}}">{{end}}</div>
+<script>
+const images = Array.from(document.querySelectorAll('.comic'))
+const prev = document.getElementById('prev'), next = document.getElementById('next')
+let page = 0
+function turn(delta) {
+  page = Math.max(0, Math.min(images.length-1, page + delta))
+  images.forEach((image,i) => image.hidden = i !== page)
+  document.getElementById('number').textContent = (page+1)+' / '+images.length
+  prev.disabled = page === 0
+  next.disabled = page === images.length - 1
+  if (delta) document.getElementById('read').scrollIntoView()
+}
+prev.onclick = () => turn(-1)
+next.onclick = () => turn(1)
+document.onkeydown = e => { if (e.key === 'ArrowLeft') turn(-1); if (e.key === 'ArrowRight') turn(1) }
+turn(0)
+</script>{{end}}
+</main></body></html>{{end}}
+
+{{define "report"}}{{template "head" (tr "Informe de importación" "Import report")}}
+<header><strong>Booksing</strong><a href="index.html">{{tr "Todos los libros" "All books"}}</a></header>
+<main><h1>{{tr "Informe de importación" "Import report"}}</h1><p>{{tr "Archivos revisados" "Files checked"}} · {{len .}}. {{tr "Los originales se conservan en la carpeta de entrada." "Original files stay in the input folder."}}</p>
+<p class="muted">{{tr "Para volver a procesar un archivo, corrígelo en la carpeta de entrada y vuelve a generar la biblioteca." "To retry a file, correct it in the input folder and generate the library again."}}</p>
+<div class="tools"><input type="search" aria-label="{{tr "Filtrar resultados" "Filter results"}}" id="query" placeholder="{{tr "Filtrar por archivo, estado o motivo" "Filter by filename, status or reason"}}"></div>
+<table><thead><tr><th>{{tr "Ruta relativa" "Relative path"}}</th><th>{{tr "Resultado" "Result"}}</th><th>{{tr "Detalles" "Details"}}</th></tr></thead><tbody>
+{{range .}}<tr><td>{{.Name}}</td><td>{{.Status}}</td><td>{{.Reason}}</td></tr>{{end}}
+</tbody></table></main>
+<script>
+const q = document.getElementById('query')
+q.oninput = () => document.querySelectorAll('tbody tr').forEach(row => row.hidden = !row.textContent.toLowerCase().includes(q.value.toLowerCase()))
+</script></body></html>{{end}}

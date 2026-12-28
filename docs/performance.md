@@ -1,0 +1,58 @@
+# Indexing performance
+
+## Standalone HTML library
+
+Three single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 155H, Go 1.27.3 and four workers. Each sample used disposable copies of the 153 EPUB fixtures. Spanish reader pages were enabled and the OS page cache was left enabled. The harness verifies the manifest, book count, preview availability and a full digest audit after timing.
+
+| Scenario | Median | Observed range | Verified outcome |
+| --- | ---: | ---: | --- |
+| First generation | 927.14 ms | 918.99–948.15 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
+| Rerun with one added PDF | 121.57 ms | 115.25–121.67 ms | 153 inputs reused, 146 distinct books |
+| Unchanged rerun | 8.58 ms | 7.83–9.92 ms | 153 inputs reused |
+
+The timer includes folder checks, manifest loading, file discovery, necessary copies, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 .` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 .` three times in separate processes. Large illustrated comics can require substantially more storage and processing time.
+
+## Optional server measurements
+
+Five independent single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 155H, Go 1.27.3, four importer workers and Meilisearch v1.6 in a localhost Docker container without a master key. The frontend build used Node.js 24.22.1 and Bun 1.4.4. All runs used the checked-in EPUB fixtures copied to temporary local directories. The OS page cache was left enabled.
+
+| Scenario | Median | Observed range | Verified outcome |
+| --- | ---: | ---: | --- |
+| First import into a prepared empty index | 391.97 ms | 384.70–403.24 ms | 153 inputs, 145 indexed documents, 7 exact duplicates and 1 invalid EPUB |
+| Reconnect and load the checkpoint with one new PDF | 142.31 ms | 133.28–173.03 ms | 153 inputs skipped, 1 new document, 146 documents total |
+| Scheduled scan with unchanged inputs | 2.68 ms | 2.60–3.68 ms | 153 inputs skipped, 145 documents total |
+
+The first import times directory discovery, parsing, hashing, synchronized copies, covers, the confirmed Meilisearch batch and checkpoint publication. Fixture preparation, service startup and initial index creation are outside the timer. The restart scenario includes a new Meilisearch client, index and settings checks, loading the persisted checkpoint, scanning the inbox and rendering the new PDF cover with compiled renderer code already cached. Process launch and HTTP server initialization are outside that measurement. The unchanged scan uses the running importer's in-memory receipts.
+
+Each sample uses its own index. The harness verifies scan outcomes and checks the live document count after timing. This small, local workload does not predict throughput for network filesystems, very large collections or collections dominated by large PDF or RAR files.
+
+## Reproduce the server measurements
+
+Run from the repository root with Docker and the Go toolchain available. Use a disposable loopback Meilisearch instance. The live benchmark writes metadata from the repository fixtures to temporary indexes.
+
+```sh
+docker run --detach --rm --name booksing-bench \
+  --publish 127.0.0.1:17700:7700 \
+  --env MEILI_NO_ANALYTICS=true \
+  getmeili/meilisearch:v1.6
+export BOOKSING_TEST_MEILI=http://127.0.0.1:17700
+unset BOOKSING_TEST_KEY
+curl --fail --retry-connrefused --retry 8 "$BOOKSING_TEST_MEILI/health"
+go test -count=1 -run '^TestMeiliImport$' .
+for sample in 1 2 3 4 5; do
+  go test -run '^$' -bench '^BenchmarkMeiliImport$' -benchtime=1x -count=1 .
+done
+docker stop booksing-bench
+unset BOOKSING_TEST_MEILI
+```
+
+For isolated CPU and filesystem checks, run the following separately. `BenchmarkImport` uses an in-memory writer. `BenchmarkParseFile` reads one covered EPUB. Neither measures Meilisearch.
+
+```sh
+go test -run '^$' -bench '^BenchmarkImport$' -benchtime=1x -benchmem .
+go test -run '^$' -bench '^BenchmarkParseFile$' -benchmem ./epub
+```
+
+## Tuning
+
+Start with the automatic worker count. On storage with limited write concurrency, try fewer workers. Each worker can hold an archive directory and an image in memory. Look at scan counts alongside elapsed time. A large number of skipped files indicates that filesystem metadata checks dominate the scan. Large new files require a full copy and digest. Preserve both the checkpoint and the search data to reuse completed work.

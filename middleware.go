@@ -3,18 +3,18 @@ package main
 import (
 	"context"
 	"net/http"
-	"runtime"
+	"time"
 
 	"github.com/coreos/go-oidc"
 )
 
 var (
-	timeFormat = "02/Jan/2006:15:04:05 -0700"
 	authDomain = "https://egdk.cloudflareaccess.com"
 	certsUrl   = "https://egdk.cloudflareaccess.com/cdn-cgi/access/certs"
-	//maybe this is private? I don't know, I feel pretty safe committing this for now
-	audience = "5f08d8662487c020cb66fc58f85e1189e848112088c1de0ab60236f264098db0"
+	audience   = "5f08d8662487c020cb66fc58f85e1189e848112088c1de0ab60236f264098db0"
 )
+
+var verifier = oidc.NewVerifier(authDomain, oidc.NewRemoteKeySet(context.Background(), certsUrl), &oidc.Config{ClientID: audience})
 
 type claims struct {
 	Email string `json:"email"`
@@ -23,37 +23,27 @@ type claims struct {
 }
 
 func verifyJWT(cfHeader string) (string, bool) {
-	ctx := context.TODO()
-
-	config := &oidc.Config{
-		ClientID: audience,
+	if cfHeader == "" {
+		return "", false
 	}
-	keyset := oidc.NewRemoteKeySet(ctx, certsUrl)
-	verifier := oidc.NewVerifier(authDomain, keyset, config)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	t, err := verifier.Verify(ctx, cfHeader)
 	if err != nil {
 		return "", false
 	}
 	var c claims
-	err = t.Claims(&c)
-	id := ""
-	if err == nil {
-		//maybe this should be exclusive?
-		if c.CN != "" {
-			id = c.CN
-		}
-		if c.Email != "" {
-			id = c.Email
-		}
+	if err := t.Claims(&c); err != nil {
+		return "", false
 	}
-	return id, true
+	if c.Email != "" {
+		return c.Email, true
+	}
+	return c.CN, c.CN != ""
 }
 
 func getUserFromRequest(r *http.Request) string {
 	user := "unknown"
-	if runtime.GOOS == "darwin" {
-		user = "erwin-dev"
-	}
 
 	if r.Header.Get("X-Tobab-User") != "" {
 		user = r.Header.Get("X-Tobab-User")

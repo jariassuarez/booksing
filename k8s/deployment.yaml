@@ -23,6 +23,7 @@ spec:
           - configMapRef:
               name: booksing
         name: booksing
+        args: ["serve"]
         ports:
           - containerPort: 7133
         resources:

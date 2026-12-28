@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"time"
 )
 
 type webHookData struct {
@@ -13,7 +14,8 @@ type webHookData struct {
 	Hash string
 }
 
-func (app *booksingApp) fireWebHook(d webHookData) {
+func (app *booksingApp) notifyDownload(r *http.Request) {
+	d := webHookData{IPs: getIPFromRequest(r), User: getUserFromRequest(r), Hash: r.URL.Query().Get("hash")}
 
 	jsonData, err := json.Marshal(d)
 	if err != nil {
@@ -28,10 +30,14 @@ func (app *booksingApp) fireWebHook(d webHookData) {
 	}
 	request.Header.Set("Content-Type", "application/json; charset=UTF-8")
 
-	client := &http.Client{}
+	client := &http.Client{Timeout: 10 * time.Second}
 	response, err := client.Do(request)
 	if err != nil {
-		slog.Error("Failed to make request", "error", err)
+		slog.Error("Download webhook request failed")
+		return
 	}
 	defer response.Body.Close()
+	if response.StatusCode >= 300 {
+		slog.Warn("Download webhook returned an error", "status", response.StatusCode)
+	}
 }

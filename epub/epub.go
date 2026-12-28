@@ -1,29 +1,32 @@
+// Package epub reads book metadata and optional cover art without extracting an archive.
 package epub
 
 import (
 	"archive/zip"
-	"bytes"
+	"encoding/xml"
 	"errors"
 	"fmt"
-	"image"
-	"image/jpeg"
+	"io"
+	"math"
+	"net/url"
+	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/beevik/etree"
+	"github.com/jariassuarez/booksing/v12/internal/media"
 	"github.com/moraes/isbn"
-	"golang.org/x/tools/godoc/vfs/zipfs"
 )
 
-// Epub represents a epub type book
 type Epub struct {
 	Title       string    `json:"title"`
 	Author      string    `json:"author"`
 	Publisher   string    `json:"publisher"`
 	Language    string    `json:"language"`
 	HasCover    bool      `json:"has_cover"`
+	CoverExt    string    `json:"-"`
 	ISBN        string    `json:"isbn"`
 	Series      string    `json:"series"`
 	SeriesIndex float64   `json:"series_index"`
@@ -31,235 +34,238 @@ type Epub struct {
 	PublishDate time.Time `json:"publish_date"`
 }
 
-// ParseFile takes a filepath and returns an Epub if possible
-func ParseFile(bookpath string) (bk *Epub, cover []byte, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			bk = nil
-			err = fmt.Errorf("Unknown error parsing book. Skipping. Error: %s", r)
+type meta struct {
+	Name     string `xml:"name,attr"`
+	Content  string `xml:"content,attr"`
+	Property string `xml:"property,attr"`
+	ID       string `xml:"id,attr"`
+	Refines  string `xml:"refines,attr"`
+	Text     string `xml:",chardata"`
+}
+
+type packageDocument struct {
+	XMLName      xml.Name `xml:"package"`
+	Titles       []string `xml:"metadata>title"`
+	Creators     []string `xml:"metadata>creator"`
+	Publishers   []string `xml:"metadata>publisher"`
+	Languages    []string `xml:"metadata>language"`
+	Descriptions []string `xml:"metadata>description"`
+	Sources      []string `xml:"metadata>source"`
+	Identifiers  []string `xml:"metadata>identifier"`
+	Meta         []meta   `xml:"metadata>meta"`
+	Dates        []struct {
+		Event string `xml:"event,attr"`
+		Text  string `xml:",chardata"`
+	} `xml:"metadata>date"`
+	Spine []struct {
+		Ref string `xml:"idref,attr"`
+	} `xml:"spine>itemref"`
+	Items []struct {
+		ID         string `xml:"id,attr"`
+		Href       string `xml:"href,attr"`
+		Properties string `xml:"properties,attr"`
+	} `xml:"manifest>item"`
+}
+
+func ParseFile(filename string) (*Epub, []byte, error) {
+	file, err := os.Open(filename)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	return Parse(file, info.Size(), filepath.Base(filename))
+}
+
+// Parse reads only the container, package document and referenced cover.
+// The caller owns the reader. fallback is the title used for untitled books.
+func Parse(r io.ReaderAt, size int64, fallback string) (*Epub, []byte, error) {
+	z, err := zip.NewReader(r, size)
+	if err != nil {
+		return nil, nil, err
+	}
+	opf, dir, err := readPackage(z)
+	if err != nil {
+		return nil, nil, err
+	}
+	book := &Epub{
+		Title: first(opf.Titles), Author: first(opf.Creators),
+		Publisher: first(opf.Publishers), Language: first(opf.Languages),
+		Description: first(opf.Descriptions), PublishDate: opf.publication(),
+	}
+	if book.Title == "" {
+		book.Title = fallback
+	}
+	for _, id := range append(opf.Sources, opf.Identifiers...) {
+		id = strings.TrimPrefix(strings.TrimSpace(id), "urn:isbn:")
+		if isbn.Validate(id) {
+			book.ISBN = id
+			break
 		}
-	}()
+	}
+	book.Series, book.SeriesIndex = opf.series()
+	cover, ext := opf.cover(z, dir)
+	book.HasCover, book.CoverExt = len(cover) > 0, ext
+	return book, cover, nil
+}
 
-	book := new(Epub)
-	book.Language = ""
-	book.Title = filepath.Base(bookpath)
-
-	zr, err := zip.OpenReader(bookpath)
+func readPackage(z *zip.Reader) (*packageDocument, string, error) {
+	data, err := readEntry(z, "META-INF/container.xml", 256<<10)
 	if err != nil {
-		return
+		return nil, "", err
 	}
-	defer zr.Close()
-
-	zfs := zipfs.New(zr, "epub")
-
-	rsk, err := zfs.Open("/META-INF/container.xml")
+	var container struct {
+		Roots []struct {
+			Path string `xml:"full-path,attr"`
+		} `xml:"rootfiles>rootfile"`
+	}
+	if err := xml.Unmarshal(data, &container); err != nil {
+		return nil, "", err
+	}
+	if len(container.Roots) == 0 || container.Roots[0].Path == "" {
+		return nil, "", errors.New("missing package path")
+	}
+	root := path.Clean(container.Roots[0].Path)
+	data, err = readEntry(z, root, 4<<20)
 	if err != nil {
-		return
+		return nil, "", err
 	}
-	defer rsk.Close()
-	container := etree.NewDocument()
-	_, err = container.ReadFrom(rsk)
+	var opf packageDocument
+	if err := xml.Unmarshal(data, &opf); err != nil {
+		return nil, "", fmt.Errorf("package document: %w", err)
+	}
+
+	return &opf, path.Dir(root), nil
+}
+
+func first(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(values[0])
+}
+
+func readEntry(z *zip.Reader, name string, limit int64) ([]byte, error) {
+	for _, f := range z.File {
+		if f.Name != name {
+			continue
+		}
+		if f.UncompressedSize64 > uint64(limit) {
+			return nil, fmt.Errorf("%s exceeds %d bytes", name, limit)
+		}
+		r, err := f.Open()
+		if err != nil {
+			return nil, err
+		}
+		defer r.Close()
+		return media.Read(r, int64(f.UncompressedSize64), limit)
+	}
+	return nil, fmt.Errorf("missing EPUB entry %q", name)
+}
+
+func (doc *packageDocument) cover(z *zip.Reader, dir string) ([]byte, string) {
+	var coverID, href string
+	for _, m := range doc.Meta {
+		if m.Name == "cover" {
+			coverID = m.Content
+			break
+		}
+	}
+	for _, item := range doc.Items {
+		if coverID != "" && item.ID == coverID {
+			href = item.Href
+			break
+		}
+		for _, property := range strings.Fields(item.Properties) {
+			if property == "cover-image" {
+				href = item.Href
+			}
+		}
+	}
+	if href == "" {
+		return nil, ""
+	}
+	u, err := url.Parse(href)
+	if err != nil || u.IsAbs() || u.Host != "" {
+		return nil, ""
+	}
+	data, err := readEntry(z, path.Join(dir, u.Path), media.MaxImage)
 	if err != nil {
-		return
+		return nil, ""
 	}
-	rootfile := ""
-	for _, e := range container.FindElements("//rootfiles/rootfile[@full-path]") {
-		rootfile = e.SelectAttrValue("full-path", "")
+	if ext := media.ImageExt(data); ext != "" {
+		return data, ext
 	}
-	if rootfile == "" {
-		err = errors.New("Cannot parse container")
-		return
-	}
+	return nil, ""
+}
 
-	rootReadSeeker, err := zfs.Open("/" + rootfile)
-	if err != nil {
-		return
+func (doc *packageDocument) series() (string, float64) {
+	var series, position string
+	var collection *meta
+	for i, m := range doc.Meta {
+		switch m.Name {
+		case "calibre:series":
+			series = m.Content
+		case "calibre:series_index":
+			position = m.Content
+		}
+		if m.Property == "belongs-to-collection" && collection == nil {
+			collection = &doc.Meta[i]
+		}
 	}
-	defer rootReadSeeker.Close()
-	opf := etree.NewDocument()
-	_, err = opf.ReadFrom(rootReadSeeker)
-	if err != nil {
-		return
-	}
-
-	opfDir := filepath.Dir(rootfile)
-
-	book.Title = filepath.Base(bookpath)
-	for _, e := range opf.FindElements("//title") {
-		book.Title = e.Text()
-		break
-	}
-	for _, e := range opf.FindElements("//creator") {
-		book.Author = e.Text()
-		break
-	}
-	for _, el := range opf.FindElements("//publisher") {
-		book.Publisher = el.Text()
-		break
-	}
-	for _, e := range opf.FindElements("//description") {
-		book.Description = e.Text()
-		break
-	}
-	for _, e := range opf.FindElements("//language") {
-		book.Language = e.Text()
-		break
-	}
-
-	isbnTags := []string{
-		"//source",
-		"//identifier",
-	}
-
-findISBN:
-	for _, tag := range isbnTags {
-		for _, el := range opf.FindElements(tag) {
-			val := el.Text()
-			if len(val) < 10 {
+	if series == "" && collection != nil {
+		series = collection.Text
+		for _, m := range doc.Meta {
+			if collection.ID == "" || m.Refines != "#"+collection.ID {
 				continue
 			}
-			if val[0:9] == "urn:isbn:" {
-				val = val[9:]
-			}
-
-			if isbn.Validate(val) {
-				book.ISBN = val
-				break findISBN
-			}
-		}
-	}
-
-	pubDate := ""
-	for _, el := range opf.FindElements("//date") {
-		event := el.SelectAttrValue("opf:event", "")
-		if event == "original-publication" || event == "published" || event == "publication" {
-			pubDate = el.Text()
-			// found a concrete publication date; we're done
-			break
-		} else if event == "" {
-			pubDate = el.Text()
-			// keep searching in case we can find a date specifically tagged as a publication date
-		}
-	}
-
-	coverpath := ""
-	for _, el := range opf.FindElements("//meta[@name='cover']") {
-		coverid := el.SelectAttrValue("content", "")
-		if coverid != "" {
-			for _, f := range opf.FindElements("//[@id='" + coverid + "']") {
-				coverpath = f.SelectAttrValue("href", "")
-				if coverpath != "" {
-					coverpath = "/" + opfDir + "/" + coverpath
-					break
+			switch m.Property {
+			case "group-position":
+				position = m.Text
+			case "collection-type":
+				if strings.TrimSpace(m.Text) != "series" {
+					return "", 0
 				}
 			}
-			break
 		}
 	}
-
-	if coverpath != "" {
-		cover = func() []byte {
-
-			cr, err := zfs.Open(coverpath)
-
-			if err != nil {
-				return nil
-			}
-			var b bytes.Buffer
-			defer cr.Close()
-			i, _, err := image.Decode(cr)
-			if err != nil {
-				return nil
-			}
-			err = jpeg.Encode(&b, i, nil)
-			if err != nil {
-				return nil
-			}
-			return b.Bytes()
-		}()
-
-		if len(cover) > 0 {
-			book.HasCover = true
+	if i := strings.LastIndexByte(series, '#'); i >= 0 {
+		suffix := strings.TrimSpace(series[i+1:])
+		if _, err := strconv.ParseFloat(suffix, 64); err == nil {
+			series, position = series[:i], suffix
 		}
 	}
-
-	book.PublishDate = parsePublishDate(pubDate)
-
-	// Calibre series metadata
-	if el := opf.FindElement("//meta[@name='calibre:series']"); el != nil {
-		book.Series = el.SelectAttrValue("content", "")
-
-		if el := opf.FindElement("//meta[@name='calibre:series_index']"); el != nil {
-			book.SeriesIndex, _ = strconv.ParseFloat(el.SelectAttrValue("content", "0"), 64)
-		}
-
+	index, err := strconv.ParseFloat(strings.TrimSpace(position), 64)
+	if err != nil || math.IsNaN(index) || math.IsInf(index, 0) {
+		index = 0
 	}
+	return strings.TrimSpace(series), index
+}
 
-	// EPUB3 series metadata
-	if book.Series == "" {
-		if el := opf.FindElement("//meta[@property='belongs-to-collection']"); el != nil {
-			book.Series = strings.TrimSpace(el.Text())
-
-			var ctype string
-			if id := el.SelectAttrValue("id", ""); id != "" {
-				for _, el := range opf.FindElements("//meta[@refines='#" + id + "']") {
-					val := strings.TrimSpace(el.Text())
-					switch el.SelectAttrValue("property", "") {
-					case "collection-type":
-						ctype = val
-					case "group-position":
-						book.SeriesIndex, _ = strconv.ParseFloat(val, 64)
-					}
-				}
-			}
-
-			if ctype != "" && ctype != "series" {
-				book.Series, book.SeriesIndex = "", 0
-			}
+func (doc *packageDocument) publication() time.Time {
+	var date string
+	for _, d := range doc.Dates {
+		switch d.Event {
+		case "original-publication", "published", "publication":
+			return parsePublishDate(d.Text)
+		case "":
+			date = d.Text
 		}
 	}
-
-	parts := strings.Split(book.Series, "#")
-	if len(parts) == 2 {
-		book.SeriesIndex, _ = strconv.ParseFloat(parts[1], 64)
-	}
-
-	book.Series = strings.TrimSuffix(book.Series, fmt.Sprintf("#%.0f", book.SeriesIndex))
-	book.Series = strings.TrimSuffix(book.Series, fmt.Sprintf("#%.1f", book.SeriesIndex))
-	book.Series = strings.TrimSpace(book.Series)
-
-	return book, cover, nil
-
+	return parsePublishDate(date)
 }
 
 func parsePublishDate(s string) time.Time {
-	// handle the various dumb decisions people make when encoding dates
-	format := ""
-	switch len(s) {
-	case 32:
-		//2012-02-13T20:20:58.175203+00:00
-		format = "2006-01-02T15:04:05.000000-07:00"
-	case 25:
-		//2000-10-31 00:00:00-06:00
-		//2009-04-19T22:00:00+00:00
-		format = "2006-01-02" + string(s[10]) + "15:04:05-07:00"
-	case 20:
-		//2016-08-11T14:09:25Z
-		format = "2006-01-02T15:04:05Z"
-	case 19:
-		//2008-01-28T07:00:00
-		//2000-10-31 00:00:00
-		format = "2006-01-02" + string(s[10]) + "15:04:05"
-	case 10:
-		//1998-07-01
-		format = "2006-01-02"
-	default:
-		return time.Time{}
+	s = strings.Replace(strings.TrimSpace(s), " ", "T", 1)
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", time.DateOnly, "2006-01", "2006"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			if _, err := t.MarshalJSON(); err == nil {
+				return t
+			}
+		}
 	}
-
-	t, err := time.Parse(format, s)
-	if err != nil {
-		t = time.Time{}
-	}
-	return t
+	return time.Time{}
 }

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Booksing
+Comment=Create an offline HTML library from your books and comics
+Comment[es]=Crea una biblioteca HTML sin conexión con tus libros y cómics
+Exec=booksing
+Icon=booksing
+Terminal=false
+Categories=Education;Literature;

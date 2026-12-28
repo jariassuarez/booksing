@@ -1,0 +1,38 @@
+# Requirements and acceptance criteria
+
+The default program opens a desktop window and generates an offline library. Server mode is a separate, optional deployment. Both modes share format readers, copy safeguards and bounded discovery.
+
+## Standalone acceptance
+
+- On Windows and Linux x86-64, opening the app must display the Spanish settings window without a console. An English switch changes labels and the generated pages. A background operation must leave the window responsive and prevent overlapping writes. Exercise generation, language switching, incremental updates and integrity errors with `TestDesktop`.
+- Two folder selections must be sufficient. With no service running, the output must contain a searchable index, a report and navigable book pages using local relative links.
+- A rerun with one additional file must reuse unchanged books. Progress and per-file outcomes must distinguish indexed, duplicate, excluded and rejected sources.
+- A read-only audit must detect missing pages, missing covers and changed bytes. Explicit repair must preserve changed output and leave sources intact.
+- Use page one as the PDF cover. Verify page selection by color, plus thumbnail migration, reuse and repair in `TestOfflineCatalog`, `TestExistingPDFCatalog` and `TestExistingPDFCheckpoint`.
+- Exercise all four formats and unsafe output paths in `TestOfflineCatalog` and `TestOfflineRefusesUnsafeOutput`.
+
+## Shared importer and server behavior
+
+| ID | Requirement | Acceptance check |
+| --- | --- | --- |
+| R1 | Preserve existing source bytes and paths during every import outcome. | Successful, rejected, duplicate, malformed and conflicting files remain in the inbox. `TestPoliciesAndInvalidFilesPreserveOriginals` and `TestDestinationConflictNeverOverwrites` |
+| R2 | Publish only complete files and retain distinct editions. | A short or failed copy leaves no final file. Equal titles with different bytes yield two IDs. `TestStorageFailureCleansTemporaryFile` and `TestSameTitleDifferentEditions` |
+| R3 | Discover supported regular files recursively, ignoring filename case and symlinks. | A nested uppercase EPUB imports once. A symlink and unrelated text file are ignored. `TestRestartAddsOnlyNewBook` and `TestPoliciesAndInvalidFilesPreserveOriginals` |
+| R4 | Skip unchanged work across scans and restarts. | A new source causes one submission after restart. A further scan issues none. Recreating the index replays the sources. `TestRestartAddsOnlyNewBook` |
+| R5 | Limit concurrent work and submit complete batches. | One fixed pool processes a scan. A rejection at the end cannot strand a partial batch. `TestBatchFlushAfterRejection` |
+| R6 | Confirm successful indexing before recording completion. | A rejected task leaves all affected inputs retryable, including duplicates. `TestRetriesOnlyFailedWork` and `TestMeiliImport` |
+| R7 | Support EPUB, PDF, CBZ and CBR throughout upload, indexing, search and download. | All four downloads match the input bytes. PDF byte ranges and comic page order work. `TestUploadAndRead` |
+| R8 | Return meaningful API failures and keep the service responsive. | Invalid pagination, missing IDs, disabled uploads, excessive sizes and backend outages have distinct HTTP responses. `TestAPIErrors` |
+| R9 | Keep the collection and search service recoverable. | Refuse overlapping roots or an unrecognized checkpoint. Rebuild into a separate index without deleting the old one. `TestRejectOverlappingRoots` and `TestCheckpointProtection` |
+
+## Operating assumptions
+
+- Go 1.25 or newer provides rooted filesystem operations. A working time zone database must contain the configured zone.
+- Use one writer per managed library. The source and output filesystems can differ. The application needs permission to write, synchronize and hard-link temporary files within each writable destination.
+- In server mode the configured search service must support the index, settings, document, stats, search and task APIs used by the pinned Go client. The live test uses Meilisearch v1.6.
+- Source paths, sizes and modification times identify unchanged inputs. A file producer should close a file before publishing its final name.
+- Search covers metadata. Full-text indexing, DRM removal, multi-volume archives, automatic source deletion and per-user authorization are outside the current feature set.
+
+## Release verification
+
+Run the [contributor checks](../CONTRIBUTING.md). Use a disposable service for integration tests. Confirm the [benchmark workload and result counts](performance.md) whenever the importer, storage, format parsers, search adapter or measurement harness changes. Retain the workload definitions alongside any published results.
