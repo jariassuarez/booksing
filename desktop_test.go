@@ -27,6 +27,9 @@ func TestDesktop(t *testing.T) {
 	lastOutput := filepath.Join(config, "Mi colección")
 	check(t, (folderHistory{Inputs: []string{previous, other}, Outputs: []string{lastOutput}}).save())
 	d := newDesktop()
+	// Tk locks the UI thread during initialization. Release that lock
+	// after destroying the window, before the test goroutine exits.
+	defer func() { check(t, tk.Finalize()) }()
 	defer tk.Destroy(tk.App)
 	_, err := tk.NewTicker(20*time.Millisecond, d.poll)
 	check(t, err)
