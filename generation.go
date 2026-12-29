@@ -124,6 +124,7 @@ func (c *catalog) finish(next *catalogState, cached int) error {
 		if preferred := next.Edits[hash].Preferred; next.Files[preferred].Hash == hash {
 			book.Path = preferred
 		}
+		book.OriginalName = filepath.Base(book.Path)
 		book.FirstSeen = c.old.Books[hash].FirstSeen
 		if book.FirstSeen == 0 {
 			book.FirstSeen = c.old.Retired[hash].FirstSeen

@@ -11,6 +11,7 @@ The default program opens a desktop window and generates an offline catalog link
 - Use one optional library name for the header and browser tab on every page. Preserve plain text edits to either field through audits and updates. Protect other page content. Verify with `TestLibraryName`, `TestManualPageText` and `TestPageEditsProtectOtherContent`.
 - Keep update checks off by default and remember the desktop choice per user. Only offer newer stable releases. Wait for consent before downloading and verify the size and digest before installation. Relaunch the installed desktop package automatically. Keep the current window usable if launching fails and preserve one previous Windows executable for rollback. Verify with `TestDesktop`, `TestReleaseSelection`, `TestUpdateDownload`, `TestRestartCommand` and `TestWindowsUpdateRollback`.
 - A rerun with one additional file must reuse unchanged books. Progress and per-file outcomes must distinguish indexed, duplicate, excluded and rejected sources.
+- **Save a copy** must suggest the selected original's filename, including accents and the extension. Verify both the link and the name with `TestLinkedCatalog` and `TestDuplicateOriginalLinks`.
 - A read-only audit must detect missing pages, missing covers and changes outside the editable labels. Explicit repair must preserve damaged output and leave sources intact.
 - Open on all books. The top toolbar must link to an alphabetical author directory. An author link must show only that author's titles, without duplicates. Verify Spanish collation, navigation, incremental changes, file preservation and repair in `TestAuthorDirectory` and `TestAuthorUpdatesAndRepair`.
 - Use page one as the PDF cover. Verify page selection by color, plus thumbnail migration, reuse and repair in `TestOfflineCatalog`, `TestExistingPDFCatalog` and `TestExistingPDFCheckpoint`.
@@ -37,6 +38,7 @@ The default program opens a desktop window and generates an offline catalog link
 | R7 | Support EPUB, PDF, CBZ, CBR, DOCX, XLS, XLSX and XLSM throughout upload, indexing, search and download. | All eight downloads match the input bytes. PDF byte ranges and comic page order work. `TestUploadAndRead` |
 | R8 | Return meaningful API failures and keep the service responsive. | Invalid pagination, missing IDs, disabled uploads, excessive sizes and backend outages have distinct HTTP responses. `TestAPIErrors` |
 | R9 | Keep the collection and search service recoverable. | Refuse overlapping roots or an unrecognized checkpoint. Rebuild into a separate index without deleting the old one. `TestRejectOverlappingRoots` and `TestCheckpointProtection` |
+| R10 | Preserve Unicode letters in managed filenames and suggest the source basename on download. | Long names remain valid UTF-8. Identical untitled books share a copy. `TestUnicodeBookPath`, `TestOneCopyForIdenticalUntitledFiles`, `TestConcurrentUntitledCopies`, `TestUploadAndRead` and `TestDownloadLegacyBook` |
 
 ## Operating assumptions
 

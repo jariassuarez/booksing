@@ -93,13 +93,14 @@ func (im *importer) scan() <-chan outcome {
 		im.discover(jobs, results)
 	}()
 	var workers sync.WaitGroup
+	var copies copyPaths
 	for i := 0; i < im.cfg.Workers; i++ {
 		workers.Go(func() {
 			for file := range jobs {
 				if im.ctx != nil && im.ctx.Err() != nil {
 					continue
 				}
-				rec, book, err := im.process(file)
+				rec, book, err := im.process(file, &copies)
 				results <- outcome{source: file, record: rec, book: book, err: err}
 			}
 		})
@@ -228,7 +229,34 @@ func (im *importer) index(results <-chan outcome) scanStats {
 	return stats
 }
 
-func (im *importer) process(file source) (receipt, Book, error) {
+// Untitled books take their title from the source filename. Reuse the same
+// destination for other names of the same book, including after a restart.
+type copyPaths struct {
+	mu     sync.Mutex
+	byHash map[string]string
+}
+
+func (p *copyPaths) base(book Book, previous map[string]receipt) string {
+	base := GetBookPath(book.Title, book.Author) + "-" + book.Hash
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.byHash == nil {
+		p.byHash = make(map[string]string)
+		for _, rec := range previous {
+			stem := strings.TrimSuffix(rec.Path, filepath.Ext(rec.Path))
+			if rec.Hash != "" && filepath.IsLocal(stem) && strings.HasSuffix(stem, "-"+rec.Hash) {
+				p.byHash[rec.Hash] = stem
+			}
+		}
+	}
+	if existing := p.byHash[book.Hash]; existing != "" {
+		return existing
+	}
+	p.byHash[book.Hash] = base
+	return base
+}
+
+func (im *importer) process(file source, copies *copyPaths) (receipt, Book, error) {
 	rec := receipt{File: file.stamp}
 	if im.cfg.MaxSize > 0 && file.stamp.Size > im.cfg.MaxSize {
 		rec.Reason = fmt.Sprintf("Size exceeds %d bytes", im.cfg.MaxSize)
@@ -281,9 +309,8 @@ func (im *importer) process(file source) (receipt, Book, error) {
 		return rec, Book{}, publish(dest, tmp, rec.Failed, hash)
 	}
 
-	base := GetBookPath(book.Title, book.Author) + "-" + hash
-	// Keep the storage path stable when identical untitled files have different names.
 	im.identify(&book, file, hash)
+	base := copies.base(book, im.state.Files)
 	rec.Hash, rec.Path = hash, base+"."+book.Format
 	if err := publish(dest, tmp, rec.Path, hash); err != nil {
 		return rec, Book{}, err
@@ -327,8 +354,9 @@ func (im *importer) verifySource(file source, f *os.File) error {
 
 func (im *importer) identify(book *Book, file source, hash string) {
 	book.Hash, book.Added = hash, time.Unix(0, file.stamp.Modified).In(im.zone)
+	book.OriginalName = filepath.Base(file.path)
 	if book.Title == "" {
-		name := filepath.Base(file.path)
+		name := book.OriginalName
 		book.Title = normalizeName(strings.TrimSuffix(name, filepath.Ext(name)), false)
 	}
 }

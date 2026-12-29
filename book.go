@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jariassuarez/booksing/v12/comic"
 	"github.com/jariassuarez/booksing/v12/epub"
@@ -17,11 +18,12 @@ import (
 	"github.com/ledongthuc/pdf"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
+	"golang.org/x/text/unicode/norm"
 )
 
 var yearRemove = regexp.MustCompile(`\((1|2)[0-9]{3}\)`)
 var drukRemove = regexp.MustCompile(`(?i)/ druk [0-9]+`)
-var filenameSafe = regexp.MustCompile("[^a-zA-Z0-9 -]+")
+var filenameSafe = regexp.MustCompile(`[^\p{L}\p{M}\p{N}\p{Zs}-]+`)
 
 // Book represents a book record in the database, regular "book" data with extra metadata
 type Book struct {
@@ -42,6 +44,9 @@ type Book struct {
 	Series      string
 	PublishDate time.Time
 	SeriesIndex float64
+
+	// The original basename is independent of the title and storage path.
+	OriginalName string `json:",omitempty"`
 }
 
 var contentTypes = map[string]string{
@@ -140,22 +145,29 @@ func readPDF(r io.ReaderAt, b *Book) (err error) {
 }
 
 // The directory and stem are descriptive. The full digest distinguishes
-// editions, even when truncation or transliteration makes their names equal.
+// editions even when shortening their names makes them equal.
 func GetBookPath(title, author string) string {
-	name := func(s string, limit int) string {
-		s = strings.Join(strings.Fields(filenameSafe.ReplaceAllString(s, "")), "_")
+	name := func(s string) string {
+		s = strings.Join(strings.Fields(filenameSafe.ReplaceAllString(norm.NFC.String(s), "")), "_")
 		if s == "" {
 			return "unknown"
 		}
-		return s[:min(len(s), limit)]
+		// Leave room for both names, the digest and the extension in one
+		// filesystem component without cutting through a UTF-8 character.
+		end := min(len(s), 75)
+		for end < len(s) && !utf8.RuneStart(s[end]) {
+			end--
+		}
+		return s[:end]
 	}
-	author = name(author, 75)
-	title = name(title, 75)
+	author = name(author)
+	title = name(title)
 	initial := author[strings.LastIndexByte(author, '_')+1:]
 	if initial == "" {
 		initial = author
 	}
-	return filepath.Join(initial[:1], author, fmt.Sprintf("%s-%s", author, title))
+	_, size := utf8.DecodeRuneInString(initial)
+	return filepath.Join(initial[:size], author, fmt.Sprintf("%s-%s", author, title))
 }
 
 func FixLang(s string) string {

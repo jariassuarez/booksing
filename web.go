@@ -81,7 +81,8 @@ func (app *booksingApp) searchAPI(w http.ResponseWriter, r *http.Request) {
 	for i := range books.Items {
 		b := &books.Items[i]
 		b.Format = formatOf(b.Path)
-		b.Path = filepath.Base(b.Path)
+		b.Path = b.downloadName()
+		b.OriginalName = ""
 		b.CoverPath = filepath.ToSlash(app.libraryPath(b.CoverPath))
 		b.HasCover = b.CoverPath != ""
 	}
@@ -123,7 +124,17 @@ func (app *booksingApp) getCover(w http.ResponseWriter, r *http.Request) {
 
 var documentID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,511}$`)
 
-func (app *booksingApp) openBook(w http.ResponseWriter, r *http.Request) (*os.File, os.FileInfo) {
+// Older documents only have a managed path. A suggested download name
+// must be a single filename with the same format as the stored book.
+func (b *Book) downloadName() string {
+	name := b.OriginalName
+	if name == "" || strings.ContainsAny(name, "/\\\x00\r\n") || formatOf(name) != formatOf(b.Path) {
+		return filepath.Base(b.Path)
+	}
+	return name
+}
+
+func (app *booksingApp) openBook(w http.ResponseWriter, r *http.Request, disposition string) (*os.File, os.FileInfo) {
 	hash := r.URL.Query().Get("hash")
 	if !documentID.MatchString(hash) {
 		http.Error(w, "Invalid book ID", http.StatusBadRequest)
@@ -155,11 +166,14 @@ func (app *booksingApp) openBook(w http.ResponseWriter, r *http.Request) (*os.Fi
 		return nil, nil
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if disposition == "attachment" || formatOf(name) == "pdf" {
+		w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": book.downloadName()}))
+	}
 	return f, info
 }
 
 func (app *booksingApp) downloadBook(w http.ResponseWriter, r *http.Request) {
-	f, info := app.openBook(w, r)
+	f, info := app.openBook(w, r, "attachment")
 	if f == nil {
 		return
 	}
@@ -168,12 +182,11 @@ func (app *booksingApp) downloadBook(w http.ResponseWriter, r *http.Request) {
 		go app.notifyDownload(r.Clone(context.Background()))
 	}
 	w.Header().Set("Content-Type", contentTypes[formatOf(info.Name())])
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()}))
 	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }
 
 func (app *booksingApp) readBook(w http.ResponseWriter, r *http.Request) {
-	f, info := app.openBook(w, r)
+	f, info := app.openBook(w, r, "inline")
 	if f == nil {
 		return
 	}
@@ -182,7 +195,6 @@ func (app *booksingApp) readBook(w http.ResponseWriter, r *http.Request) {
 	switch format {
 	case "pdf":
 		w.Header().Set("Content-Type", contentTypes[format])
-		w.Header().Set("Content-Disposition", "inline")
 		http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 	case "cbz", "cbr":
 		page, err := strconv.Atoi(r.URL.Query().Get("page"))

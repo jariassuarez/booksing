@@ -8,6 +8,8 @@ The uploader accepts EPUB, PDF, CBZ, CBR, DOCX, XLSX, XLSM and XLS. Word and Exc
 
 **Imports leave existing source files in place.** Booksing writes independent copies under `BOOKSING_BOOKDIR`. It never moves source books, replaces conflicting destination files or deletes books because of a filter. Plan disk space for the managed copies and covers. Keep an independent backup of your collection.
 
+New copies keep accented letters in the author and title and include a content digest to distinguish editions. A missing title comes from the source filename. Downloads and the PDF viewer suggest the original filename, including its extension. Existing copies stay in place. Older index entries without a recorded original name use the managed filename until reindexed from the source.
+
 - Identical bytes share a document ID. Distinct editions with the same title and author keep separate files.
 - Malformed books get a copy in the failure directory. Size and language exclusions stay in the inbox without a library copy.
 - Removing or changing an inbox file leaves previously imported editions available. There is no automatic deletion or pruning.

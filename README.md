@@ -121,6 +121,8 @@ To update the catalog after moving the input folder, select the existing output 
 
 On a detail page, use **Abrir original** (Open original) or **Leer PDF** (Read PDF). Your browser decides how to handle the format and may offer to download the book. The first PDF may take longer while the embedded renderer initializes. If a cover cannot be created, the title appears instead.
 
+Choose **Guardar copia** (Save a copy) to download the selected original. Booksing suggests its filename, including accents, spaces and the extension. For example, `Canción del niño.pdf` keeps that name even if the catalog title differs. Your browser may adjust the name if the destination already contains the file. Regenerate the HTML once to add this link to an existing catalog.
+
 Exact duplicates share one entry. The preferred copy opens first, with the first available path in report order as fallback. Distinct editions with the same title remain separate. Rejected files stay in the input folder and appear in the report. Use a destination that supports hard links within its own filesystem for publishing generated files. Keep an independent backup and run only one writer at a time.
 
 ## Add more books

@@ -27,31 +27,45 @@ func checkOriginalLink(t testing.TB, page, output, original string) {
 	t.Helper()
 	doc, err := html.Parse(strings.NewReader(page))
 	check(t, err)
+	detail := strings.Contains(page, `class="details"`)
+	opened, download := false, false
 	for node := range doc.Descendants() {
 		if node.Type != html.ElementNode || node.Data != "a" {
 			continue
 		}
+		var href, filename string
 		for _, attr := range node.Attr {
-			if attr.Key != "href" {
-				continue
+			switch attr.Key {
+			case "href":
+				href = attr.Val
+			case "download":
+				filename = attr.Val
 			}
-			u, err := url.Parse(attr.Val)
-			check(t, err)
-			if formatOf(u.Path) != formatOf(original) {
-				continue
-			}
-			base := output
-			if strings.Contains(page, `class="details"`) {
-				base = filepath.Join(output, "pages")
-			}
-			got := filepath.Join(base, filepath.FromSlash(u.Path))
-			if u.IsAbs() || u.Host != "" || u.RawQuery != "" || u.Fragment != "" || got != original {
-				t.Fatalf("unexpected link %q for %q, resolved to %q", attr.Val, original, got)
-			}
-			return
+		}
+		u, err := url.Parse(href)
+		check(t, err)
+		if formatOf(u.Path) != formatOf(original) {
+			continue
+		}
+		base := output
+		if detail {
+			base = filepath.Join(output, "pages")
+		}
+		got := filepath.Join(base, filepath.FromSlash(u.Path))
+		if u.IsAbs() || u.Host != "" || u.RawQuery != "" || u.Fragment != "" || got != original {
+			t.Fatalf("unexpected link %q for %q, resolved to %q", href, original, got)
+		}
+		if filename == "" {
+			opened = true
+		} else if filename == filepath.Base(original) {
+			download = true
+		} else {
+			t.Fatalf("download name %q for %q", filename, original)
 		}
 	}
-	t.Fatalf("no link to %q", original)
+	if !opened || detail && !download {
+		t.Fatalf("missing original or download link to %q", original)
+	}
 }
 
 func checkCompactOutput(t testing.TB, output string, readers bool) {
@@ -99,9 +113,11 @@ func TestLinkedCatalog(t *testing.T) {
 	nested := filepath.Join("Crónicas 100% & más", "A+B #1")
 	check(t, os.MkdirAll(filepath.Join(input, nested), 0755))
 	files := map[string][]byte{
-		"A's book.epub": readFile(t, "testdata/import/odd-collection/A_G_Barnett-A_Staged_Death_A_Brock_Poole.epub"),
-		"a.cbz":         makeZIP(t, comicEntries(t)), "b.cbr": makeRAR(comicEntries(t)),
-		"c.PDF": makePDF("First"), "broken.pdf": []byte("rejected"),
+		"A's cancio\u0301n & año #1 100%.epub": readFile(t, "testdata/import/odd-collection/A_G_Barnett-A_Staged_Death_A_Brock_Poole.epub"),
+		"a.cbz":                                makeZIP(t, comicEntries(t)),
+		"b.cbr":                                makeRAR(comicEntries(t)),
+		"c.PDF":                                makePDF("First"),
+		"broken.pdf":                           []byte("rejected"),
 	}
 	for name, data := range files {
 		check(t, os.WriteFile(filepath.Join(input, nested, name), data, 0600))

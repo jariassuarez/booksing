@@ -12,7 +12,7 @@ Full offline readers trade extra disk space for local access. Users can disable 
 
 Inbox files may be the operator's only copies. The importer opens them for reading, writes an exclusive temporary file on the destination filesystem, checks the byte count and publishes with a hard link. Existing files are verified by digest. SHA-256 over the source bytes identifies the document and distinguishes editions. Filenames contain a readable author and title prefix.
 
-This requires extra disk space and hard-link support inside each destination. A metadata edit creates a new edition. Identical bytes with different names share a search ID. The operator controls retention.
+This requires extra disk space and hard-link support inside each destination. A metadata edit creates a new edition. Identical bytes with different names share a search ID. Workers reuse the stored path for each digest from the checkpoint or the first worker in the scan, so different filenames for an untitled book share a destination. The index retains the source basename for downloads. The operator controls retention.
 
 ## ADR 002 · Persist server work separately from search
 

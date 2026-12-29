@@ -8,9 +8,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/iotest"
 	"time"
+	"unicode/utf8"
 )
 
 type memoryIndex struct {
@@ -223,20 +225,61 @@ func TestBatchFlushAfterRejection(t *testing.T) {
 	}
 }
 
+func TestUnicodeBookPath(t *testing.T) {
+	want := filepath.Join("Á", "José_Álvarez", "José_Álvarez-Canción_del_pingüino")
+	for _, author := range []string{"José Álvarez", "Jose\u0301 A\u0301lvarez"} {
+		if got := GetBookPath("Canción del pingüino", author); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	long := strings.Repeat("ñ", 38)
+	short := strings.Repeat("ñ", 37)
+	if path := GetBookPath(long, long); !utf8.ValidString(path) || path != filepath.Join("ñ", short, short+"-"+short) {
+		t.Errorf("invalid truncated path %q", path)
+	}
+	if path := GetBookPath("../Niño: ¿qué?", "A/..\\Ñ"); path != filepath.Join("A", "AÑ", "AÑ-Niño_qué") {
+		t.Errorf("unsafe path %q", path)
+	}
+}
+
 func TestOneCopyForIdenticalUntitledFiles(t *testing.T) {
+	base := t.TempDir()
 	db := new(memoryIndex)
-	im := testImporter(t, t.TempDir(), db)
+	im := testImporter(t, base, db)
 	data := makePDF("")
-	check(t, im.inbox.WriteFile("New Name.pdf", data, 0600))
+	check(t, im.inbox.WriteFile("Árbol Ñandú.pdf", data, 0600))
 	if s := im.refresh(); s.Indexed != 1 {
 		t.Fatal(s)
 	}
+	path := im.state.Files["Árbol Ñandú.pdf"].Path
+	if !strings.Contains(filepath.Base(path), "Árbol_Ñandú") || !bytes.Equal(readFile(t, db.added[0].Path), data) {
+		t.Fatal("missing original title or incorrect copy", path)
+	}
+	im = testImporter(t, base, db)
 	check(t, im.inbox.WriteFile("Different Name.pdf", data, 0600))
 	if s := im.refresh(); s != (scanStats{Skipped: 1, Duplicates: 1}) || db.calls != 1 {
 		t.Fatal(s)
 	}
-	if im.state.Files["New Name.pdf"].Path != im.state.Files["Different Name.pdf"].Path {
+	if path != im.state.Files["Different Name.pdf"].Path {
 		t.Fatal("duplicate library files")
+	}
+}
+
+func TestConcurrentUntitledCopies(t *testing.T) {
+	db := new(memoryIndex)
+	im := testImporter(t, t.TempDir(), db)
+	data := makeZIP(t, []testEntry{{"page.png", pageImage(t, 3)}})
+	for _, name := range []string{"Café.cbz", "Niñez.cbz", "Árbol.cbz"} {
+		check(t, im.inbox.WriteFile(name, data, 0600))
+	}
+	if s := im.refresh(); s != (scanStats{Indexed: 1, Duplicates: 2}) {
+		t.Fatal(s)
+	}
+	book := db.added[0]
+	for _, rec := range im.state.Files {
+		if filepath.Join(im.cfg.BookDir, rec.Path) != book.Path || filepath.Join(im.cfg.BookDir, rec.Cover) != book.CoverPath {
+			t.Fatal("duplicate book or cover", rec)
+		}
 	}
 }
 

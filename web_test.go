@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -46,8 +48,9 @@ func TestUploadAndRead(t *testing.T) {
 	for format, data := range officeFiles(t) {
 		files[format] = data
 	}
+	const stem = "Canción del niño y pingüino"
 	for format, data := range files {
-		w := postBook(t, h, "My Book."+format, data)
+		w := postBook(t, h, stem+"."+format, data)
 		if w.Code != 202 {
 			t.Fatalf("%s: %d %s", format, w.Code, w.Body)
 		}
@@ -61,7 +64,7 @@ func TestUploadAndRead(t *testing.T) {
 	if w := request(h, "/api/count"); w.Code != 200 || strings.TrimSpace(w.Body.String()) != fmt.Sprintf(`{"total":%d}`, len(files)) {
 		t.Fatal(w)
 	}
-	w := request(h, "/api/search?q=My%20Book")
+	w := request(h, "/api/search?q="+url.QueryEscape(stem))
 	var result SearchResult
 	check(t, json.Unmarshal(w.Body.Bytes(), &result))
 	if int(result.Total) != len(files) || len(result.Items) != len(files) || strings.Contains(w.Body.String(), im.cfg.BookDir) {
@@ -69,10 +72,15 @@ func TestUploadAndRead(t *testing.T) {
 	}
 	for _, book := range result.Items {
 		t.Run(book.Format, func(t *testing.T) {
+			name := stem + "." + book.Format
+			if book.Path != name {
+				t.Fatalf("search filename %q, want %q", book.Path, name)
+			}
 			w := request(h, "/api/download?hash="+book.Hash)
 			if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), files[book.Format]) || w.Header().Get("Content-Type") != contentTypes[book.Format] {
 				t.Fatalf("download: %d %s", w.Code, w.Header())
 			}
+			checkDisposition(t, w, "attachment", name)
 			read := "/api/read?hash=" + book.Hash
 			switch book.Format {
 			case "epub", "docx", "xlsx", "xlsm", "xls":
@@ -80,7 +88,7 @@ func TestUploadAndRead(t *testing.T) {
 					t.Fatal(got)
 				}
 			case "pdf":
-				if book.Title != "My Book" || !book.HasCover {
+				if book.Title != "Canción Del Niño Y Pingüino" || !book.HasCover {
 					t.Fatal(book)
 				}
 				cover := request(h, "/api/cover?file="+url.QueryEscape(book.CoverPath))
@@ -92,9 +100,10 @@ func TestUploadAndRead(t *testing.T) {
 				req.Header.Set("Range", "bytes=0-4")
 				w := httptest.NewRecorder()
 				h.ServeHTTP(w, req)
-				if w.Code != 206 || w.Body.String() != "%PDF-" || w.Header().Get("Content-Disposition") != "inline" {
+				if w.Code != 206 || w.Body.String() != "%PDF-" {
 					t.Fatal(w)
 				}
+				checkDisposition(t, w, "inline", name)
 			case "cbz", "cbr":
 				if book.Title != "Deep Space" || book.Pages != 3 || book.SeriesIndex != 2 || !book.HasCover {
 					t.Fatal(book)
@@ -114,6 +123,29 @@ func TestUploadAndRead(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func checkDisposition(t *testing.T, w *httptest.ResponseRecorder, mode, name string) {
+	t.Helper()
+	got, params, err := mime.ParseMediaType(w.Header().Get("Content-Disposition"))
+	check(t, err)
+	if got != mode || params["filename"] != name {
+		t.Fatalf("got %q, want %s with filename %q", w.Header().Get("Content-Disposition"), mode, name)
+	}
+}
+
+func TestDownloadLegacyBook(t *testing.T) {
+	db := new(memoryIndex)
+	im := testImporter(t, t.TempDir(), db)
+	const name = "Edición anterior.pdf"
+	check(t, im.library.WriteFile(name, makePDF("Title"), 0600))
+	db.added = []Book{{Hash: "legacy", Path: filepath.Join(im.cfg.BookDir, name)}}
+	app := booksingApp{searchDB: db, cfg: im.cfg, library: im.library}
+	h := app.routes()
+	for _, invalid := range []string{"", "../otra.pdf", `carpeta\otra.pdf`, "otra.exe", "line\nbreak.pdf"} {
+		db.added[0].OriginalName = invalid
+		checkDisposition(t, request(h, "/api/download?hash=legacy"), "attachment", name)
 	}
 }
 

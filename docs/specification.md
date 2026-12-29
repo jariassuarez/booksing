@@ -14,6 +14,8 @@ Automation accepts both `-input` and `-output` together. The `-lang` option sele
 
 The generator streams each new accepted file through SHA-256 without staging or copying its contents. It records rejections in the report. Each distinct digest gets one page under `pages/`. Navigation uses relative links. Each original URL is relative to the containing HTML page, encoded for spaces, literal percent signs, fragment delimiters and non-ASCII names. When Windows has no relative path between volumes, an absolute `file:` URL uses a drive path or UNC authority. A preferred copy takes precedence over the first available path in report order. The generator refreshes detail pages when the relative root changes.
 
+**Save a copy** uses the same URL as **Open original**. The download attribute contains the selected source's basename with its original spelling and extension. The browser handles the transfer when the reader clicks the link.
+
 `-relocate` verifies every accepted relative path by SHA-256 at the new input root before switching roots and updating file stamps. It republishes the saved inventory without a scan. `-apply FILE` also republishes the current inventory, loading a version 1 edits JSON file exported from Manage. Both modes retain the language, stored text indexes and images. A normal generation discovers new files. Repeated `-exclude` arguments skip complete relative subtrees during discovery. `-retry-rejected` bypasses saved rejected receipts.
 
 Each version 2 book entry contains `Folders`, the sorted, distinct parent directories of every accepted source with that digest. Paths are relative to the input folder, use slash separators and use `.` for files at the root. Rebuilding an existing version 2 catalog derives this field from current receipts, including cached duplicates. Folder changes refresh the affected detail page, author shelf and search listings. Folder links on the detail page select the corresponding path in the main shelf.
@@ -73,6 +75,8 @@ The manifest records the PDF mode and active text files. Switching modes refresh
 | Source change during copy, write conflict or I/O error | No replacement of existing files | Retry |
 | Failed, canceled or timed-out indexing task | Completed copies remain available for reuse | Resubmit on a later scan |
 
+The managed author and title each use up to 75 UTF-8 bytes, ending at a character boundary. Booksing normalizes these components to NFC and retains Unicode letters, marks, numbers and hyphens. Spaces become underscores. The original basename is stored separately for downloads.
+
 An interruption may leave an ignored temporary file or a complete copy without a receipt. Replaying the same bytes uses the same ID. The checkpoint accelerates scans and does not replace backups. A scan does not hash unchanged contents or audit individual Meilisearch documents. Later edits that preserve size and timestamp, manual document removal and missing source files require operator attention.
 
 ## Format rules
@@ -98,7 +102,7 @@ All endpoints are relative to the configured origin. Encode query values. GET en
 | `GET /api/read` | `hash` for a PDF, or `hash` and one-based `page` for a comic | Inline PDF with byte ranges or one page image |
 | `POST /api/add` | Multipart field `uploadFile` | HTTP 202 and `SUCCESS` once safely queued. Parsing and indexing happen asynchronously. |
 
-A search item contains `Hash`, `Format`, `Pages`, `Title`, `Author`, `Language`, `Description`, `Added`, `Path`, `Size`, `HasCover`, `CoverPath`, `Publisher`, `ISBN`, `Series`, `PublishDate` and `SeriesIndex`. The client receives the filename in `Path`. An empty result has `Items: []`. Meilisearch limits deep pagination and may estimate totals.
+A search item contains `Hash`, `Format`, `Pages`, `Title`, `Author`, `Language`, `Description`, `Added`, `Path`, `Size`, `HasCover`, `CoverPath`, `Publisher`, `ISBN`, `Series`, `PublishDate` and `SeriesIndex`. Search results in `Path`, attachment downloads and inline PDFs use the indexed source filename. If that name is unavailable or invalid, they use the managed basename. An empty result has `Items: []`. Meilisearch limits deep pagination and may estimate totals.
 
 An upload must match the extension's signature. A ZIP without an extension is treated as EPUB. The smaller of 256 MiB and any positive configured file limit applies, with 1 MiB of extra request overhead permitted. The inbox path is `uploads/<digest>/<filename>`.
 

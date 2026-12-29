@@ -22,7 +22,7 @@ func TestMeiliImport(t *testing.T) {
 	base := t.TempDir()
 	im := testImporter(t, base, db)
 	check(t, im.loadState(db.index.CreatedAt))
-	check(t, im.inbox.WriteFile("test.pdf", makePDF("Lunar Odyssey"), 0600))
+	check(t, im.inbox.WriteFile("Órbita de la Luna.pdf", makePDF("Lunar Odyssey"), 0600))
 	check(t, im.inbox.WriteFile("test.cbz", makeZIP(t, comicEntries(t)), 0600))
 	if s := im.refresh(); s != (scanStats{Indexed: 2}) {
 		t.Fatal(s)
@@ -34,7 +34,7 @@ func TestMeiliImport(t *testing.T) {
 	}
 	b, err := db.GetBook(result.Items[0].Hash)
 	check(t, err)
-	if b.Pages != 1 || b.Format != "pdf" {
+	if b.Pages != 1 || b.Format != "pdf" || b.OriginalName != "Órbita de la Luna.pdf" {
 		t.Fatal(b)
 	}
 
