@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,18 +25,30 @@ type progress struct {
 	current, total int
 	label          string
 	summary        string
+	publishing     bool
 }
 
 type options struct {
-	lang                   uiLanguage
-	notify                 func(progress)
-	input, output, retry   string
-	libraryName            string
-	workers                int
-	maxSize                int64
-	languages              string
-	audit, repair, readers bool
-	ocr                    bool
+	lang                                          uiLanguage
+	notify                                        func(progress)
+	input, output, retry                          string
+	libraryName                                   string
+	workers                                       int
+	maxSize                                       int64
+	languages                                     string
+	audit, repair, readers                        bool
+	ocr                                           bool
+	epubText, comicPages, relocate, retryRejected bool
+	apply                                         string
+	exclude                                       []string
+	ctx                                           context.Context
+}
+
+func (opt options) canceled() error {
+	if opt.ctx != nil {
+		return opt.ctx.Err()
+	}
+	return nil
 }
 
 func (opt options) update(p progress) {
@@ -73,6 +86,15 @@ func run(args []string, out io.Writer) error {
 	flags.BoolVar(&opt.audit, "audit", false, "verify the catalog without writing anything")
 	flags.BoolVar(&opt.repair, "repair", false, "verify and regenerate damaged or missing outputs")
 	flags.BoolVar(&opt.readers, "readers", false, "include EPUB text and comic pages (uses additional disk space)")
+	flags.BoolVar(&opt.epubText, "epub-text", false, "index and preview EPUB paragraphs")
+	flags.BoolVar(&opt.comicPages, "comic-pages", false, "include comic reader images")
+	flags.BoolVar(&opt.retryRejected, "retry-rejected", false, "retry all rejected files")
+	flags.BoolVar(&opt.relocate, "relocate", false, "verify a moved input folder and update original links")
+	flags.StringVar(&opt.apply, "apply", "", "apply a JSON file exported from Manage")
+	flags.Func("exclude", "skip a relative input subfolder (repeatable)", func(path string) error {
+		opt.exclude = append(opt.exclude, path)
+		return nil
+	})
 	flags.BoolVar(&opt.ocr, "ocr", false, "use local Tesseract for PDF pages without text")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -80,7 +102,10 @@ func run(args []string, out io.Writer) error {
 		}
 		return err
 	}
-	if flags.NArg() != 0 || opt.audit && (opt.repair || opt.retry != "") {
+	maintenance := opt.relocate || opt.apply != ""
+	if flags.NArg() != 0 || opt.audit && (opt.repair || opt.retry != "" || opt.retryRejected) ||
+		opt.relocate && opt.apply != "" || maintenance && (opt.audit || opt.repair || opt.retry != "" || opt.retryRejected ||
+		opt.ocr || opt.readers || opt.epubText || opt.comicPages || opt.maxSize != 0 || opt.languages != "" || len(opt.exclude) > 0 || opt.libraryName != "") {
 		return errors.New("use -help to see available options")
 	}
 	if opt.input == "" || opt.output == "" {
@@ -115,6 +140,12 @@ func resolveFolder(name string) (string, error) {
 }
 
 func generate(opt options, out io.Writer) error {
+	if opt.ctx == nil {
+		opt.ctx = context.Background()
+	}
+	if opt.lang == "" {
+		opt.lang = "es"
+	}
 	input, err := resolveFolder(opt.input)
 	if err != nil {
 		return err
@@ -131,7 +162,7 @@ func generate(opt options, out io.Writer) error {
 		return fmt.Errorf("%s: %w", opt.lang.text("No se pudo abrir la carpeta de entrada", "Cannot open the input folder"), err)
 	}
 	defer inbox.Close()
-	if !opt.audit && !opt.repair {
+	if !opt.audit && !opt.repair && !opt.relocate && opt.apply == "" {
 		if err := os.MkdirAll(output, 0755); err != nil {
 			return err
 		}
@@ -141,8 +172,23 @@ func generate(opt options, out io.Writer) error {
 		return err
 	}
 	defer root.Close()
+	opt.output, opt.input = output, input
+	opt.epubText = opt.epubText || opt.readers
+	opt.comicPages = opt.comicPages || opt.readers
+	exclude := make(map[string]bool)
+	for _, path := range opt.exclude {
+		path = filepath.Clean(filepath.FromSlash(path))
+		if !filepath.IsLocal(path) || path == "." {
+			return fmt.Errorf(opt.lang.text("Subcarpeta no válida %q", "Invalid input subfolder %q"), path)
+		}
+		exclude[path] = true
+	}
+	if err := opt.canceled(); err != nil {
+		return err
+	}
 	c := catalog{root: root, options: opt, out: out}
-	if !opt.audit {
+	defer c.discardPending()
+	if !opt.audit && !opt.relocate && opt.apply == "" {
 		if err := c.preparePDFSearch(); err != nil {
 			return err
 		}
@@ -157,8 +203,14 @@ func generate(opt options, out io.Writer) error {
 	if c.options.libraryName == "" {
 		c.options.libraryName = c.old.LibraryName
 	}
+	if opt.relocate || opt.apply != "" {
+		return c.republish(inbox)
+	}
 	if opt.audit || opt.repair {
 		issues, first := c.audit(inbox)
+		if err := opt.canceled(); err != nil {
+			return err
+		}
 		if opt.audit {
 			if issues != 0 {
 				return fmt.Errorf(opt.lang.text("Problemas de integridad detectados (%d). Revisa %s", "Integrity issues found (%d). Check %s"), issues, first)
@@ -173,7 +225,7 @@ func generate(opt options, out io.Writer) error {
 	if err := cfg.prepareScan(); err != nil {
 		return err
 	}
-	im := importer{inbox: inbox, library: root, linkOriginals: true, cfg: cfg, zone: time.UTC}
+	im := importer{inbox: inbox, library: root, linkOriginals: true, cfg: cfg, zone: time.UTC, ctx: opt.ctx, exclude: exclude}
 	if err := c.build(&im); err != nil {
 		return err
 	}

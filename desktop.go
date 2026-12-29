@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -27,7 +29,10 @@ type desktop struct {
 	input, output                              *tk.TComboboxWidget
 	libraryName                                *tk.TEntryWidget
 	recent                                     folderHistory
-	readers, ocr                               *tk.VariableOpt
+	readers, comics, ocr                       *tk.VariableOpt
+	excluded                                   []string
+	cancelJob                                  context.CancelFunc
+	stop, exclude, apply, retry, relocate      *tk.TButtonWidget
 	optionsButton                              *tk.TButtonWidget
 	optionsOpen                                bool
 	scans                                      *tk.TCheckbuttonWidget
@@ -43,9 +48,11 @@ type desktop struct {
 }
 
 type desktopResult struct {
-	message   string
-	err       error
-	installed bool
+	message     string
+	err         error
+	installed   bool
+	issues      string
+	saveProfile bool
 }
 
 func launchDesktop() error {
@@ -167,7 +174,21 @@ func newDesktop() *desktop {
 		if len(recent) > 0 {
 			entry.Current(0)
 		}
-		tk.Bind(entry, "<<ComboboxSelected>>", tk.Command(d.rememberFolders))
+		selected := func() {
+			if !existing {
+				d.selectOutput()
+			}
+			d.rememberFolders()
+		}
+		tk.Bind(entry, "<<ComboboxSelected>>", tk.Command(selected))
+		if !existing {
+			tk.Bind(entry, "<KeyRelease>", tk.Command(func() {
+				if !d.running {
+					d.resultDir = entry.Textvariable()
+					d.busy(false)
+				}
+			}))
+		}
 		tk.Grid(entry, tk.Row(row+1), tk.Column(0), tk.Sticky("ew"), tk.Padx("0 10"))
 		button := form.TButton(tk.Command(func() {
 			opts := []tk.Opt{tk.Title(d.lang.text(es, en)), tk.Mustexist(existing), tk.Parent(tk.App)}
@@ -176,7 +197,7 @@ func newDesktop() *desktop {
 			}
 			if dir := tk.ChooseDirectory(opts...); dir != "" {
 				entry.Configure(tk.Textvariable(filepath.FromSlash(dir)))
-				d.rememberFolders()
+				selected()
 			}
 		}))
 		translate(button.Window, "Elegir…", "Browse…")
@@ -194,10 +215,14 @@ func newDesktop() *desktop {
 		d.libraryName.Configure(tk.Placeholder(lang.text("Nombre de la biblioteca", "Library name")))
 	})
 	place(d.libraryName, 1, 1, 1, "ew", gap)
-	d.readers = tk.Variable("0")
-	read := menu.TCheckbutton(d.readers)
-	translate(read.Window, "Guardar texto EPUB e imágenes de cómics", "Save EPUB text and comic images")
-	place(read, 2, 1, 1, "w", gap)
+	d.readers, d.comics = tk.Variable("0"), tk.Variable("0")
+	content := menu.TFrame()
+	read := content.TCheckbutton(d.readers)
+	comics := content.TCheckbutton(d.comics)
+	translate(read.Window, "Buscar y leer EPUB", "Search and read EPUBs")
+	translate(comics.Window, "Páginas de cómics", "Comic pages")
+	tk.Pack(read, comics, tk.Side("left"), tk.Padx("0 10"))
+	place(content, 2, 1, 1, "w", gap)
 	automatic := menu.TLabel(tk.Foreground(muted))
 	translate(automatic.Window, "Se indexa el texto de PDF, Word y Excel", "PDF, Word and Excel text is indexed automatically")
 	place(automatic, 3, 1, 1, "w", gap)
@@ -222,7 +247,15 @@ func newDesktop() *desktop {
 	translate(d.start.Window, "Generar HTML", "Generate HTML")
 	translate(d.open.Window, "Abrir biblioteca", "Open library")
 	translate(d.report.Window, "Ver informe", "View report")
-	tk.Pack(d.start, d.open, d.report, tk.Side("left"), tk.Padx("0 6"))
+	d.stop = buttons.TButton(tk.Command(func() {
+		if d.cancelJob != nil {
+			d.cancelJob()
+			d.stop.Configure(tk.State("disabled"))
+			d.status.Configure(tk.Txt(d.lang.text("Cancelando…", "Cancelling…")))
+		}
+	}))
+	translate(d.stop.Window, "Cancelar", "Cancel")
+	tk.Pack(d.start, d.open, d.report, d.stop, tk.Side("left"), tk.Padx("0 6"))
 	tools := menu.TFrame()
 	place(tools, 6, 1, 1, "ew", gap)
 	d.audit = tools.TButton(tk.Command(func() { d.begin(true, false) }))
@@ -234,10 +267,32 @@ func newDesktop() *desktop {
 	}))
 	translate(d.audit.Window, "Comprobar integridad", "Check integrity")
 	translate(d.repair.Window, "Reparar…", "Repair…")
-	tk.Pack(d.audit, d.repair, tk.Side("left"), tk.Padx("0 6"))
+	d.retry = tools.TButton(tk.Command(func() { d.runTask(options{retryRejected: true}) }))
+	translate(d.retry.Window, "Reintentar rechazados", "Retry rejected")
+	tk.Pack(d.audit, d.repair, d.retry, tk.Side("left"), tk.Padx("0 6"))
+	group(7, "Catálogo", "Catalog")
+	manage := menu.TFrame()
+	place(manage, 7, 1, 1, "w", gap)
+	d.exclude = manage.TButton(tk.Command(d.editExclusions))
+	d.apply = manage.TButton(tk.Command(func() {
+		names := tk.GetOpenFile(tk.Parent(tk.App), tk.Title(d.lang.text("Aplicar cambios de Booksing (.json)", "Apply Booksing edits (.json)")))
+		if len(names) > 0 && names[0] != "" {
+			d.runTask(options{apply: names[0]})
+		}
+	}))
+	d.relocate = manage.TButton(tk.Command(func() {
+		input := tk.ChooseDirectory(tk.Parent(tk.App), tk.Mustexist(true), tk.Title(d.lang.text("Localizar carpeta de entrada trasladada", "Locate moved input folder")))
+		if input != "" {
+			d.input.Configure(tk.Textvariable(filepath.FromSlash(input)))
+			d.runTask(options{relocate: true})
+		}
+	}))
+	translate(d.apply.Window, "Aplicar cambios…", "Apply edits…")
+	translate(d.relocate.Window, "Reubicar…", "Relocate…")
+	tk.Pack(d.exclude, d.apply, d.relocate, tk.Side("left"), tk.Padx("0 6"))
+	d.controls = append(d.controls, comics.Window, d.exclude.Window, d.apply.Window, d.relocate.Window, d.retry.Window)
 	d.controls = append(d.controls, d.libraryName.Window, read.Window, d.updateButton.Window, d.toggle.Window, d.start.Window, d.audit.Window, d.repair.Window)
-	d.translate()
-	d.busy(false)
+	d.selectOutput()
 	d.checkForUpdates()
 	tk.WmProtocol(tk.App, "WM_DELETE_WINDOW", func() {
 		if d.running {
@@ -270,10 +325,18 @@ func (d *desktop) optionsLabel() {
 		label += " ›"
 	}
 	d.optionsButton.Configure(tk.Txt(label))
+	if d.exclude != nil {
+		d.exclude.Configure(tk.Txt(fmt.Sprintf(d.lang.text("Excluir carpetas (%d)…", "Exclude folders (%d)…"), len(d.excluded))))
+	}
 }
 
 func (d *desktop) busy(active bool) {
 	d.running = active
+	stopMode := "disabled"
+	if active && d.cancelJob != nil {
+		stopMode = "normal"
+	}
+	d.stop.Configure(tk.State(stopMode))
 	mode := "normal"
 	if active {
 		mode = "disabled"
@@ -289,28 +352,36 @@ func (d *desktop) busy(active bool) {
 }
 
 func (d *desktop) begin(audit, repair bool) {
+	d.runTask(options{audit: audit, repair: repair})
+}
+
+func (d *desktop) runTask(opt options) {
 	if d.running {
 		return
 	}
-	opt := options{input: d.input.Textvariable(), output: d.output.Textvariable(), libraryName: d.libraryName.Textvariable(),
-		ocr:     d.ocr.Get() == "1",
-		readers: d.readers.Get() == "1", lang: d.lang, audit: audit, repair: repair}
+	opt.input, opt.output, opt.lang = d.input.Textvariable(), d.output.Textvariable(), d.lang
+	opt.libraryName = d.libraryName.Textvariable()
+	opt.ocr, opt.epubText, opt.comicPages = d.ocr.Get() == "1", d.readers.Get() == "1", d.comics.Get() == "1"
+	opt.exclude = d.excluded
 	if strings.TrimSpace(opt.input) == "" || strings.TrimSpace(opt.output) == "" {
 		d.status.Configure(tk.Txt(d.lang.text("Elige las dos carpetas para continuar.", "Choose both folders to continue.")))
 		return
 	}
 	d.rememberFolders()
 	d.resultDir = ""
+	if !opt.repair {
+		opt.ctx, d.cancelJob = context.WithCancel(context.Background())
+	}
 	d.busy(true)
 	d.bar.Configure(tk.Mode("indeterminate"))
 	d.bar.Start()
 	stage := d.lang.text("Buscando archivos…", "Scanning folders…")
-	if audit || repair {
+	if opt.audit || opt.repair || opt.relocate {
 		stage = d.lang.text("Verificando archivos…", "Verifying files…")
 	}
 	d.status.Configure(tk.Foreground(muted), tk.Txt(stage))
-	var result desktopResult
-	if audit {
+	result := desktopResult{saveProfile: !opt.audit && opt.apply == ""}
+	if opt.audit {
 		result.message = d.lang.text("Comprobación completada sin errores.", "Integrity check passed.")
 	}
 	opt.notify = func(p progress) {
@@ -325,7 +396,15 @@ func (d *desktop) begin(audit, repair bool) {
 		d.updates <- p
 	}
 	go func() {
-		result.err = generate(opt, io.Discard)
+		var log strings.Builder
+		var out io.Writer = io.Discard
+		if opt.audit {
+			out = &log
+		}
+		result.err = generate(opt, out)
+		if opt.audit && result.err != nil && !errors.Is(result.err, context.Canceled) {
+			result.issues = log.String()
+		}
 		d.done <- result
 	}()
 }
@@ -337,6 +416,10 @@ func (d *desktop) poll() {
 	}
 	select {
 	case result := <-d.done:
+		if d.cancelJob != nil {
+			d.cancelJob()
+			d.cancelJob = nil
+		}
 		d.bar.Stop()
 		d.bar.Configure(tk.Mode("determinate"))
 		select {
@@ -354,11 +437,18 @@ func (d *desktop) poll() {
 			}
 			return
 		}
-		if result.err != nil {
+		if errors.Is(result.err, context.Canceled) {
+			d.resultDir = d.output.Textvariable()
+			d.bar.Configure(tk.Value(0))
+			result.message = d.lang.text("Operación cancelada.", "Operation cancelled.")
+		} else if result.err != nil {
 			d.bar.Configure(tk.Value(0))
 			result.message = d.lang.text("No se pudo completar la operación. ", "Could not finish. ") + result.err.Error()
 		} else {
 			d.resultDir = d.output.Textvariable()
+			if result.saveProfile {
+				d.saveProfile()
+			}
 			d.bar.Configure(tk.Value(100))
 		}
 		color := green
@@ -367,9 +457,17 @@ func (d *desktop) poll() {
 		}
 		d.status.Configure(tk.Foreground(color), tk.Txt(visibleText(result.message)))
 		d.busy(false)
+		if result.issues != "" {
+			d.showIssues(result.issues)
+		}
 	default:
 		select {
 		case p := <-d.updates:
+			if p.publishing {
+				d.stop.Configure(tk.State("disabled"))
+				d.status.Configure(tk.Txt(d.lang.text("Publicando catálogo…", "Publishing catalog…")))
+				return
+			}
 			text := fmt.Sprintf(d.lang.text("Archivos revisados %d · %s", "Files checked %d · %s"), p.current, p.label)
 			if p.total > 0 && p.current == 0 {
 				text = d.lang.text("Generando portadas y páginas…", "Building covers and pages…")
@@ -394,11 +492,15 @@ func visibleText(s string) string {
 }
 
 func (d *desktop) openPage(name string) {
-	file, err := filepath.Abs(filepath.Join(d.resultDir, name))
+	file, err := filepath.Abs(filepath.Join(d.output.Textvariable(), name))
 	if err == nil {
 		_, err = os.Stat(file)
 	}
-	if err == nil && openBrowser(file) == nil {
+	if err != nil {
+		d.status.Configure(tk.Txt(d.lang.text("No se encontró el catálogo. Comprueba la carpeta de salida.", "Catalog not found. Check the output folder.")))
+		return
+	}
+	if openBrowser(file) == nil {
 		return
 	}
 	d.status.Configure(tk.Txt(visibleText(d.lang.text("Abre el archivo en tu navegador. ", "Open this file in your browser. ") + file)))

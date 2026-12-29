@@ -19,7 +19,7 @@ import (
 
 // Deliver one page through stdin. No PDF path or rendered image is written
 // to an OCR workspace, and the original file is never passed to Tesseract.
-func localOCR(lang uiLanguage) (pdfcover.OCR, string, error) {
+func localOCR(ctx context.Context, lang uiLanguage) (pdfcover.OCR, string, error) {
 	path, err := exec.LookPath("tesseract")
 	if err != nil && runtime.GOOS == "windows" {
 		if dir := os.Getenv("ProgramFiles"); filepath.IsAbs(dir) {
@@ -29,7 +29,7 @@ func localOCR(lang uiLanguage) (pdfcover.OCR, string, error) {
 	if err != nil {
 		return nil, "", errors.New(lang.text("Instala Tesseract para usar el OCR local o desactiva el OCR.", "Install Tesseract to use local OCR or turn OCR off."))
 	}
-	out, err := runTesseract(path, nil, "--list-langs")
+	out, err := runTesseract(ctx, path, nil, "--list-langs")
 	if err != nil {
 		return nil, "", errors.New(lang.text("No se pudo iniciar Tesseract.", "Could not start Tesseract."))
 	}
@@ -50,12 +50,12 @@ func localOCR(lang uiLanguage) (pdfcover.OCR, string, error) {
 		if err := encoder.Encode(&buf, img); err != nil {
 			return "", err
 		}
-		return runTesseract(path, buf.Bytes(), "stdin", "stdout", "-l", languages, "--dpi", "200")
+		return runTesseract(ctx, path, buf.Bytes(), "stdin", "stdout", "-l", languages, "--dpi", "200")
 	}, languages, nil
 }
 
-func runTesseract(path string, input []byte, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+func runTesseract(parent context.Context, path string, input []byte, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Stdin = bytes.NewReader(input)

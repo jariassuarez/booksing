@@ -1,0 +1,39 @@
+{{define "series"}}{{template "head" (header (tr "Series" "Series") "")}}
+{{template "toolbar" "series"}}
+<main class="folder-directory">
+<h1>Series</h1>
+<div class="tools"><input type="search" id="query" placeholder="{{tr "Buscar serie, título o autor…" "Search series, title or author…"}}" aria-label="{{tr "Buscar series" "Search series"}}"></div>
+{{template "matching"}}
+<div id="branches">{{range .}}
+<div class="branch" data-name="{{.Name}}"><details>
+<summary><span>{{.Name}}</span><small>{{template "bookCount" (len .Books)}}</small></summary>
+<div class="contents">
+{{with .Gaps}}<p class="notice">{{tr "Posibles ausencias" "Possibly missing"}} · {{range .}} #{{.}} {{end}}</p>{{end}}
+{{with .Conflicts}}<p class="notice">{{tr "Números repetidos" "Conflicting volumes"}} · {{range .}} #{{.}} {{end}}</p>{{end}}
+{{range .Books}}<a class="book-link" href="{{.Detail.Path}}"><b class="volume">{{if .SeriesIndex}}#{{.SeriesIndex}}{{else}}—{{end}}</b>
+{{if .CoverPath}}<img data-cover="{{.CoverPath}}" width="34" height="46" alt="">{{end}}
+<span><strong>{{.Title}}</strong><small>{{authorName .Author}}</small></span><span class="format">{{.Format}}</span></a>{{end}}
+</div></details><a class="shelf-link" href="index.html#series={{.Name}}&amp;sort=series" aria-label="{{tr "Ver en la biblioteca" "View on shelf"}} · {{.Name}}">↗</a></div>
+{{end}}</div>
+<p id="empty" role="status" hidden>{{tr "No se encontraron series." "No matching series."}}</p></main>
+<script src="assets/booksing.js"></script>
+<script>
+const query=byID('query')
+const groups=Array.from(document.querySelectorAll('.branch'), el=>{
+  const details=el.querySelector('details')
+  details.ontoggle=()=>{if(details.open) watchCovers(details)}
+  return {el,details,matches:searchable(el.textContent)}
+})
+function search(){
+  const words=searchWords(query.value)
+  for(const g of groups){
+    g.el.hidden=!g.matches(words)
+    g.details.open=!g.el.hidden && (!!words.length || state.get('series')===g.el.dataset.name)
+  }
+  byID('empty').hidden=groups.some(g=>!g.el.hidden)
+}
+matchOptions(search)
+query.oninput=search
+search()
+document.querySelector('details[open]')?.scrollIntoView()
+</script></body></html>{{end}}

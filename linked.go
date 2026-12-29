@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"html/template"
@@ -14,12 +15,24 @@ import (
 	"github.com/jariassuarez/booksing/v12/internal/media"
 )
 
+type scanReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r scanReader) Read(p []byte) (int, error) {
+	if r.ctx != nil && r.ctx.Err() != nil {
+		return 0, r.ctx.Err()
+	}
+	return r.Reader.Read(p)
+}
+
 // Standalone catalogs need the digest for duplicates and audits. Stream the
 // source into the hash without staging a second copy, even temporarily.
 func (im *importer) linkBook(file source, f *os.File, book Book, cover []byte) (receipt, Book, error) {
 	rec := receipt{File: file.stamp, Path: file.path}
 	h := sha256.New()
-	if _, err := io.CopyN(h, f, file.stamp.Size); err != nil {
+	if _, err := io.CopyN(h, scanReader{im.ctx, f}, file.stamp.Size); err != nil {
 		return rec, Book{}, err
 	}
 	rec.Hash = fmt.Sprintf("%x", h.Sum(nil))
@@ -61,5 +74,17 @@ func originalURL(absolute string) template.URL {
 	}
 	// Only the fixed file scheme above is trusted. URL.String encodes the path
 	// and html/template still escapes the result for the href attribute.
+	return template.URL(u.String())
+}
+
+// Resolve links from the HTML file's directory. The same tree may be
+// mounted under another drive letter, an SMB share or a private HTTP root.
+func originalLink(dir, absolute string) template.URL {
+	rel, err := filepath.Rel(dir, absolute)
+	if err != nil {
+		// Different Windows drives or UNC shares have no relative path.
+		return originalURL(absolute)
+	}
+	u := url.URL{Path: filepath.ToSlash(rel)}
 	return template.URL(u.String())
 }

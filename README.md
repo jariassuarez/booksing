@@ -1,6 +1,6 @@
 # Booksing
 
-Create a small HTML catalog of your EPUB, PDF, CBZ, CBR, Word and Excel files on Windows or Linux. **Booksing links to your originals without copying the books.** Browse the catalog directly from disk and keep the input folder connected to open books. The window opens in Spanish. Choose **Opciones → English** to switch the interface and generated pages to English.
+Create a small HTML catalog of your EPUB, PDF, CBZ, CBR, Word and Excel files on Windows or Linux. **Booksing links to your originals without copying the books.** Browse the catalog directly from disk and keep the input folder connected to open books. The window initially opens in Spanish. Choose **Opciones → English** to switch the interface and generated pages to English.
 
 ## Create a library
 
@@ -9,8 +9,12 @@ Download the [Windows executable](https://github.com/jariassuarez/booksing/relea
 1. Choose **Carpeta de entrada** (Input folder) and select the folder containing your books. Booksing scans every level of subfolders and skips symbolic links.
 2. Choose **Carpeta de salida** (Output folder). Use a new or empty folder on the first run. Neither folder may contain the other.
 3. Open **Opciones** (Options) to customize the export. **Nombre de la biblioteca** (Library name) sets the header and browser tab title. Leave it blank to keep the saved name or use Booksing for a new library.
-4. Booksing automatically indexes text in PDF, Word and Excel files. **Keep the output private.** Local OCR and **Save EPUB text and comic pages** are off by default. Saving comic images can use substantial disk space. Click **Generar HTML** (Generate HTML).
+4. Booksing automatically indexes text in PDF, Word and Excel files. **Keep the output private.** Local OCR, **Search and read EPUBs** and **Comic pages** start off. You can enable EPUB search independently of comic images. Saving comic images can use substantial disk space. Click **Generar HTML** (Generate HTML).
 5. Click **Abrir biblioteca** (Open library) to open `index.html` in your browser. **Ver informe** (View report) shows the outcome for each file.
+
+You can click **Open library** after restarting, even when your original drive is disconnected. Booksing opens the selected output folder’s existing `index.html`. After a successful export, choosing its output again restores the paired input, name, language, EPUB and comic options, and excluded subfolders. OCR remains opt-in.
+
+**Options → Exclude folders** skips whole branches of the input tree. Add them with the folder picker or enter one relative path per line. Remove a line to include the folder again. **Cancel** stops a scan or generation before publication. Newly generated media may remain for the next run. Repair and final publication run to completion.
 
 Booksing restores the last input and output folders when you reopen the app. Each dropdown keeps the ten most recent paths for that field. You can also type a path or browse for a new one. The lists are saved locally in `Booksing/folders.json` under your user configuration directory. To clear the history, close Booksing and remove that file.
 
@@ -36,7 +40,7 @@ Choose **Carpetas** (Folders) in the top toolbar. Expand `LITERATURE`, then `BOO
 
 In **Options**, use the arrows to expand or collapse folders. Select a folder name to include that folder and its subfolders. For example, `LITERATURE` includes both `LITERATURE/BOOKS` and `LITERATURE/EPUB`. Choose **Root folder** for files directly inside the input folder. On a book's detail page, click any part of a folder path to browse that folder.
 
-Combine the folder with author, format, language, publisher, series and search terms. The numbers in each list count distinct books on that shelf. In long lists, type in **Filter list** to narrow the choices, then select a value. Sort by title, author, size or page count. Use **Reset filters** to clear the selection and search. Your browser's Back button restores the shelf selection and page.
+Combine the folder with author, format, language, publisher, series and search terms. The numbers in each list count distinct books on that shelf. In long lists, type in **Filter list** to narrow the choices, then select a value. Sort by title, author, size, page count, series and volume, or **Recently added**. Booksing tracks when it first cataloged each distinct file, independent of file dates. Existing libraries start tracking on their first update with this version. Use **Reset filters** to clear the selection and search. Your browser's Back button restores the shelf selection and page.
 
 **Already have a library?** Run **Generate HTML** again with the same folders. Booksing records every source folder for each book, including duplicates. The output stays compact and the original files stay in place.
 
@@ -46,9 +50,24 @@ The library opens on **Todos los libros** (All books). Choose **Autores** (Autho
 
 Names sort as displayed, using the language selected for the catalog. Each book appears under its indexed author credit. Missing names are grouped under **Autor desconocido** (Unknown author). For an existing library, run **Generar HTML** again with the same folders and settings to add the directory.
 
-## Search inside PDFs, Word documents and Excel workbooks
+## Series and library changes
+
+**Series** lists volumes in reading order, including fractional numbers. Open a series to check for repeated numbers or possible gaps between numbered books. Unnumbered titles follow the numbered volumes. From a book, use **Previous volume** or **Next volume**, or select the series name to see all editions. The arrow beside a series opens it on the shelf.
+
+Open **Import report** after generating. Expand the counts to see new books, changed files, removed books, new duplicate paths and failed imports. Moving a book within the collection keeps its first-seen date. **Options → Retry rejected** retries rejected files even if their size and timestamp are unchanged.
+
+## Review duplicates and fix metadata
+
+1. Open **Manage** in the catalog or **Edit and view copies** on a book. Search by title, author, ISBN or path. **Identical copies** shows every location, the size per file and the potential savings. The estimate counts extra paths, so hard links and filesystem compression can reduce actual savings. **Possible editions** shows distinct content sharing an ISBN or title and author. Review these separately. Booksing never deletes originals.
+2. Choose **Edit**, then set the preferred original, correct the title, author, language or series, or select a JPEG, PNG, GIF or WebP cover up to 16 MiB. Choose **Queue edit**. Use **Review metadata** to find missing or suspicious fields. **Merge author aliases** applies a name change across the catalog, including future imports. You can remove a mapping or reset a book to its original metadata.
+3. Choose **Download edits** before leaving the page. In the desktop app select the same library, then **Options → Apply edits** and choose the downloaded `booksing-edits.json`. Refresh the browser. A static page cannot write directly to your catalog. The download can contain personal filenames and cover images. Keep it private.
+4. Corrections and replacement thumbnails live in the catalog manifest separately from the source values. They follow identical content through renames and regeneration. A changed file with different bytes gets its own identity.
+
+## Search inside EPUBs, PDFs, Word documents and Excel workbooks
 
 Enter a query on the shelf to search titles and other metadata. Choose **Buscar en archivos** (Search contents) to search inside files. Your query, matching preferences, author, folder and supported format carry over. A result opens the matching PDF page in a compatible browser or highlights the paragraph or cell in the offline reader.
+
+Enable **Options → Search and read EPUBs** and generate again to search book text. Each result shows the chapter heading when available and opens the corresponding paragraph. Use the chapter selector and page controls to read offline. Extracted EPUB text is recoverable from the output.
 
 - By default, `cafe` matches `Café`, `café` and `Cafe`. Select **Match case and accents** to distinguish them on the shelf and in document text.
 - Enable **Whole words** to keep `book` from matching `bookshelf`.
@@ -58,23 +77,42 @@ Enter a query on the shelf to search titles and other metadata. Choose **Buscar 
 
 Select **Options → Local OCR for scanned PDFs** in the desktop app and generate again. Recognition runs offline on pages without embedded text. Booksing indexes the recognized text and discards the page images. Processing can take time and may miss words or accents. Check the report for searchable page counts.
 
-Search works from disk in a modern browser with gzip decompression support. **Compressed indexes contain readable document text, including values from hidden worksheets.** Keep the catalog private. Regenerating leaves unused indexes on disk. To limit an export to selected documents, use a separate input folder with only those files and a new output folder.
+Search works from disk in a modern browser with gzip decompression support. **Compressed indexes contain readable document text, including values from hidden worksheets.** Keep the catalog private. Regenerating leaves unused indexes on disk. To limit an export to selected documents, exclude unrelated folders or use a separate input tree, then generate in a new output folder.
 
 ## Storage and output
 
 For SMBv2 input, use a share that the operating system has already connected. On Windows choose a mapped drive or enter a UNC path such as `\\server\share\Books`. On Linux select the local mount point. Booksing accepts filesystem paths and leaves network credentials to the OS. A local output folder minimizes network traffic.
 
-The catalog uses relative links for navigation and absolute `file:` links to the original books. Opening a book requires access to the same drive, path or share. If you move the input folder, generate a new catalog in an empty output folder. Keep the catalog private because it contains local paths. To build the executables from source, see [Contributing](CONTRIBUTING.md).
+### Browse from a phone, another computer or an SMB share
 
-When browsing on a phone, keep the generated pages and subfolders together. A viewer that opens only `index.html` may lose access to the rest of the catalog. If you already serve the catalog over HTTP on a private network, regenerate the HTML and refresh the browser. The shelf and folder tree load nearby covers two at a time in modern browsers. Opening a web page over HTTP does not give the phone access to the computer's `file:` links. For web downloads of the originals, use the [optional server](docs/server.md).
+Keep the output and originals under a common parent. For example, share the whole `Library` folder, with these siblings on the same drive or share.
+
+```text
+Library/
+  Books/             ← input
+    Atlas.pdf
+  Catalog/           ← output
+    index.html
+    pages/
+    assets/
+```
+
+Generate again to upgrade an existing catalog. Open `Catalog/index.html` through the share. The detail page uses `../../Books/Atlas.pdf`, so a new mount point or drive letter works when the layout stays the same. The same layout works on a private HTTP server that serves both folders under one URL tree. Only grant access to people who should be able to read those files.
+
+Some phone file managers copy a single HTML file into a preview or open it with an isolated content URL. The browser then cannot access sibling pages, scripts or originals. Use a client that exposes the folder tree or serve the common parent on your private network. Sharing only the catalog cannot make the originals accessible. On separate Windows drives or different UNC shares, Booksing warns that it must use absolute file links.
+
+### Move an existing library
+
+To update the catalog after moving the input folder, select the existing output in Booksing, choose **Options → Relocate** and pick the new input folder. Booksing checks the content of every indexed source at its previous relative path before changing links. If any are missing or changed, it leaves the catalog unchanged. A successful relocation reuses the saved metadata, artwork, document indexes and OCR results. Generate again to discover additions.
 
 | Output | Purpose |
 | --- | --- |
 | `index.html` | Search metadata, browse source folders and combine filters and sorting under Options. |
+| `series.html` and `manage.html` | Reading order, duplicate review, corrections and author aliases. |
 | `folders.html` | Expandable source folders with book links, branch counts and search. |
 | `authors.html` and `authors/` | Alphabetical author directory and a separate offline page per author. |
-| `pages/` | One detail page per unique book with a link to the original file. Optional EPUB text appears here. |
-| `pdf-search.html`, `pdf-text/` and `office-text/` | Offline search and compressed text indexes with page, paragraph or cell locations. The Office reader uses the same indexes. |
+| `pages/` | One detail page per unique book with a link to the original file. The optional EPUB reader opens here. |
+| `pdf-search.html`, `pdf-text/`, `epub-text/` and `office-text/` | Offline search and compressed text indexes with page, paragraph or cell locations. The Office reader uses the same indexes. |
 | `assets/` | Shared `catalog.css` and `booksing.js` files for the offline pages. Keep these beside the catalog. |
 | `covers/` | Small JPEG thumbnails, including the first page of each readable PDF. |
 | `images/` | Individual comic images only when you enable the reader option. |
@@ -83,7 +121,7 @@ When browsing on a phone, keep the generated pages and subfolders together. A vi
 
 On a detail page, use **Abrir original** (Open original) or **Leer PDF** (Read PDF). Your browser decides how to handle the format and may offer to download the book. The first PDF may take longer while the embedded renderer initializes. If a cover cannot be created, the title appears instead.
 
-Exact duplicates share a catalog entry linked to the first path in report order. Distinct editions with the same title remain separate. Rejected files stay in the input folder and appear in the report. Use a destination that supports hard links within its own filesystem for publishing generated files. Keep an independent backup and run only one writer at a time.
+Exact duplicates share one entry. The preferred copy opens first, with the first available path in report order as fallback. Distinct editions with the same title remain separate. Rejected files stay in the input folder and appear in the report. Use a destination that supports hard links within its own filesystem for publishing generated files. Keep an independent backup and run only one writer at a time.
 
 ## Add more books
 
@@ -91,7 +129,7 @@ Run the program again with the same folders. Booksing reuses existing metadata a
 
 To rename a library, enter a different name and generate again. Enter **Booksing** to restore the default. You can also edit the plain text inside `<title>` or the header’s `<strong>` in an individual HTML file. Those edits survive normal updates and integrity checks. Renaming the library replaces both fields across the catalog.
 
-Under **Options**, use **Comprobar integridad** (Check integrity) to verify files without changing them. If a generated file is damaged, **Reparar** (Repair) asks for confirmation before setting aside the changed output and rebuilding from verified originals. Repair cannot restore a missing original.
+Under **Options**, use **Comprobar integridad** (Check integrity) to verify files without changing them. The desktop lists every detected problem in a scrollable window. If a generated file is damaged, **Reparar** (Repair) asks for confirmation before setting aside the changed output and rebuilding from verified originals. Repair cannot restore a missing original.
 
 ## Optional automation
 
@@ -111,6 +149,12 @@ For scripts, supply both folder paths. Remove the former `-pdf-text` flag from s
 | `-audit` | Read-only check of indexed sources, thumbnails, reader images, book pages, author directory, active author pages, folder directory, shared assets, index and report. Reports integrity problems and exits nonzero when any are found. |
 | `-repair` | Explicitly check and regenerate outputs. Changed generated files are set aside under `preserved-*`. Book-specific repairs require a verified source. |
 | `-retry PATH` | Reprocess a known relative input path even when its size and timestamp match. Use the spelling shown in the report. |
+| `-epub-text` | Index and preview EPUB paragraphs independently of comics. |
+| `-comic-pages` | Include comic images independently of EPUB text. |
+| `-exclude PATH` | Skip a relative input subfolder and its descendants. Repeat to exclude several. |
+| `-retry-rejected` | Reprocess all rejected files during the scan. |
+| `-relocate` | Use the new input root with the existing output. Verify all indexed originals and refresh links. |
+| `-apply FILE` | Apply an edits JSON file from Manage to the existing catalog. Use with the input and output paths. |
 | `-readers` | Include EPUB text and individual comic images. Off by default. |
 | `-ocr` | Use locally installed Tesseract for PDF pages without embedded text. |
 | `-languages en,nl` | Limit results to matching metadata languages. By default all languages are included. |

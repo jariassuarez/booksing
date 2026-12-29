@@ -110,7 +110,34 @@ func TestDesktop(t *testing.T) {
 			t.Fatal(d.status.Txt(), d.resultDir)
 		}
 	}
+	d.readers.Set("1")
+	d.excluded = []string{"Work"}
 	runButton(d.start, true)
+	d.output.Configure(tk.Textvariable(lastOutput))
+	d.selectOutput()
+	if d.readers.Get() != "0" || len(d.excluded) > 0 || d.open.State() == "disabled" {
+		t.Fatal("output selection did not restore opening controls")
+	}
+	d.input.Configure(tk.Textvariable(previous))
+	d.output.Configure(tk.Textvariable(output))
+	d.recent = loadFolders()
+	d.selectOutput()
+	if d.input.Textvariable() != input || d.readers.Get() != "1" || d.comics.Get() != "0" || d.ocr.Get() != "0" || d.lang != "en" || len(d.excluded) != 1 || d.excluded[0] != "Work" || d.libraryName.Textvariable() != "Luz & Mar" {
+		t.Fatal("missing paired profile", d.recent)
+	}
+	d.start.Invoke()
+	if d.stop.State() == "disabled" {
+		t.Fatal("missing cancel action")
+	}
+	d.stop.Invoke()
+	until := time.Now().Add(5 * time.Second)
+	for d.running && time.Now().Before(until) {
+		tk.Update()
+		time.Sleep(time.Millisecond)
+	}
+	if d.running || d.stop.State() != "disabled" || !strings.Contains(d.status.Txt(), "cancelled") {
+		t.Fatal(d.status.Txt())
+	}
 	if h := loadFolders(); h.Inputs[0] != input || h.Outputs[0] != output {
 		t.Fatal(h)
 	}

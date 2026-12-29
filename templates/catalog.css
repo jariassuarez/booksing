@@ -182,3 +182,42 @@ th:first-child{width:45%}th:nth-child(2){width:20%}
 .matching label{display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:14px;padding:4px 0}
 .matching input{flex:none;min-width:0;margin:0;width:16px;height:16px;accent-color:var(--accent)}
 .pdfsearch .tools{margin-bottom:0}
+
+/* Catalog maintenance and series navigation */
+.volumes{margin:8px 0}
+.volumes:empty{display:none}
+.volume{min-width:3em;font-variant-numeric:tabular-nums}
+.notice{color:var(--accent);font-weight:550;font-size:14px}
+.changes{margin:22px 0 12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
+.changes details,.aliases{padding:14px;border:1px solid var(--rule);border-radius:8px;background:var(--panel)}
+.changes summary,.manage summary{cursor:pointer;color:var(--accent);font-weight:550}
+.changes summary b{display:block;font:32px Georgia,serif;margin-top:8px}
+.changes details[open]{grid-column:1/-1}
+.changes details[open] b{display:inline}
+.manage{max-width:980px;margin:auto}
+.manage .sticky{justify-content:flex-start;border-bottom:1px solid var(--rule)}
+.aliases{margin:16px 0}
+.aliases form{margin-top:12px}
+.manage article{display:grid;grid-template-columns:68px minmax(0,1fr) auto;gap:18px;border-top:1px solid var(--rule);padding:20px 0}
+.manage article img{width:100%;height:auto;max-height:100px;object-fit:contain}
+.manage article h3,.manage dialog h2{margin:0 0 6px}
+.manage article p,.manage article summary{font-size:14px}
+.manage article button{display:block;margin-bottom:6px}
+.manage dialog{background:var(--paper);color:var(--ink);border:1px solid var(--rule);border-radius:12px;width:min(720px,94vw);padding:24px}
+.manage dialog::backdrop{background:#10231fd1}
+.manage dialog label{display:block;margin:10px 0}
+.manage dialog input:not([type=checkbox]),.manage select{min-width:0;max-width:100%}
+.manage dialog input:not([type=checkbox]),.manage dialog select{display:block;width:100%;margin-top:4px}
+.manage input[type=checkbox]{min-width:auto}
+.edit-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.edit-fields label{min-width:0}
+[data-kind="epub"] #entries p{font:19px/1.65 Georgia,serif}
+@media(max-width:600px){
+ .edit-fields{grid-template-columns:minmax(0,1fr)}
+ .manage article{grid-template-columns:46px minmax(0,1fr);gap:10px}
+ .manage article>div:last-child{grid-column:2;display:flex;gap:6px}
+ .manage select{width:100%}
+ .manage dialog{padding:14px}
+ .manage dialog label{margin:6px 0}
+ .manage input,.manage button,.manage select{padding:8px;font-size:14px}
+}

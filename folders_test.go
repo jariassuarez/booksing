@@ -78,7 +78,7 @@ func TestCatalogFolders(t *testing.T) {
 	other := add("LITERATURE/A+B #1 & más/notes.pdf")
 	item = run(".", "COMICS/Marvel", "LITERATURE/A+B #1 & más")
 	detail := string(read(item.Detail.Path))
-	checkOriginalLink(t, detail, primary)
+	checkOriginalLink(t, detail, output, primary)
 	var crumbs []string
 	doc, err := html.Parse(strings.NewReader(detail))
 	check(t, err)

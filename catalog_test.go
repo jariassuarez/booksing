@@ -35,7 +35,7 @@ func TestOfflineCatalog(t *testing.T) {
 		if !bytes.Contains(read("index.html"), []byte(b.Detail.Path)) {
 			t.Fatal(b.Path)
 		}
-		checkOriginalLink(t, html, filepath.Join(input, b.Path))
+		checkOriginalLink(t, html, output, filepath.Join(input, b.Path))
 		switch b.Format {
 		case "cbz", "cbr":
 			if len(b.Images) != 3 || !bytes.Equal(read(b.Images[1].Path), pageImage(t, 2)) {

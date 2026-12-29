@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -10,10 +11,10 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 
 	"github.com/jariassuarez/booksing/v12/internal/pdfcover"
 )
@@ -28,6 +29,10 @@ type artifact struct {
 
 type catalogItem struct {
 	Book
+	FirstSeen    int64
+	Navigation   seriesLinks   `json:",omitzero"`
+	Base         *sourceFields `json:",omitempty"`
+	EPUB         *readerIndex  `json:",omitempty"`
 	Folders      []string
 	Detail       artifact
 	CoverDigest  string
@@ -35,7 +40,7 @@ type catalogItem struct {
 	Note         string       `json:",omitempty"`
 	PDFText      *artifact    `json:",omitempty"`
 	IndexedPages int          `json:",omitempty"`
-	Office       *officeIndex `json:",omitempty"`
+	Office       *readerIndex `json:",omitempty"`
 }
 
 // A single item may be present in several source folders. Keep the primary
@@ -46,35 +51,44 @@ type catalogJob struct {
 }
 
 type catalogState struct {
-	Version                int
-	Source, Policy         string
-	LibraryName            string
-	PDFMode                string
-	TextSearch             artifact `json:"PDFSearch"`
-	Files                  map[string]receipt
-	Books                  map[string]catalogItem
-	Index, Report, Authors artifact
-	FolderDirectory        artifact
-	Assets                 []artifact              `json:",omitempty"`
-	AuthorPages            map[string]authorRecord `json:",omitempty"`
+	Version                 int
+	Source, Policy          string
+	LibraryName             string
+	PDFMode                 string
+	TextSearch              artifact `json:"PDFSearch"`
+	Files                   map[string]receipt
+	Books                   map[string]catalogItem
+	Index, Report, Authors  artifact
+	FolderDirectory         artifact
+	SeriesDirectory, Manage artifact
+	LinkBase                string
+	Language                uiLanguage
+	EPUBSearch              bool
+	Edits                   map[string]bookEdit     `json:",omitempty"`
+	Aliases                 map[string]string       `json:",omitempty"`
+	Retired                 map[string]retiredBook  `json:",omitempty"`
+	Assets                  []artifact              `json:",omitempty"`
+	AuthorPages             map[string]authorRecord `json:",omitempty"`
 }
 
 type catalog struct {
-	root    *os.Root
-	options options
-	out     io.Writer
-	old     catalogState
-	recheck map[string]bool
-	pages   *template.Template
-	pdfMode string
-	ocr     pdfcover.OCR
+	root      *os.Root
+	options   options
+	out       io.Writer
+	old       catalogState
+	recheck   map[string]bool
+	pages     *template.Template
+	pdfMode   string
+	ocr       pdfcover.OCR
+	pendingMu sync.Mutex
+	pending   []pendingFile
 }
 
 type fileResult struct{ Name, Status, Reason string }
 
 func (c *catalog) load(input string) error {
 	data, err := c.root.ReadFile(catalogManifest)
-	if errors.Is(err, fs.ErrNotExist) && !c.options.audit && !c.options.repair && c.options.retry == "" {
+	if errors.Is(err, fs.ErrNotExist) && !c.options.audit && !c.options.repair && c.options.retry == "" && !c.options.retryRejected && !c.options.relocate && c.options.apply == "" {
 		entries, err := fs.ReadDir(c.root.FS(), ".")
 		if err != nil {
 			return err
@@ -91,7 +105,7 @@ func (c *catalog) load(input string) error {
 	if !regular(c.root, catalogManifest, -1) || json.Unmarshal(data, &c.old) != nil || (c.old.Version != 1 && c.old.Version != catalogVersion) {
 		return errors.New(c.options.lang.text("No se reconoce el catálogo. Elige otra carpeta de salida.", "Unrecognized catalog. Choose another output folder."))
 	}
-	if c.old.Source != input {
+	if c.old.Source != input && !c.options.relocate {
 		return fmt.Errorf(c.options.lang.text("Esta biblioteca corresponde a %q. Elige otra carpeta de salida.", "This catalog belongs to %q. Choose another output folder."), c.old.Source)
 	}
 	if name := c.options.retry; name != "" {
@@ -127,7 +141,10 @@ func (c *catalog) write(path string, data []byte, previous string) (artifact, er
 		return a, nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return a, store(c.root, path, bytes.NewReader(data), int64(len(data)))
+		if filepath.Ext(path) != ".html" && filepath.Dir(path) != "assets" {
+			return a, store(c.root, path, bytes.NewReader(data), int64(len(data)))
+		}
+		return a, c.queueFile(path, data, true)
 	}
 	if err != nil {
 		return a, err
@@ -144,18 +161,62 @@ func (c *catalog) write(path string, data []byte, previous string) (artifact, er
 			data = edits.apply(data)
 		}
 	}
-	tmp, _, err := stage(c.root, bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return a, err
+	return a, c.queueFile(path, data, false)
+}
+
+// A cancel request can discard staged pages without changing the last
+// published library. New content-addressed media may be reused on retry.
+type pendingFile struct {
+	tmp, path, digest string
+	create            bool
+}
+
+func (c *catalog) queueFile(path string, data []byte, create bool) error {
+	if err := c.options.canceled(); err != nil {
+		return err
 	}
-	defer c.root.Remove(tmp)
-	return a, c.root.Rename(tmp, path)
+	tmp, digest, err := stage(c.root, bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return err
+	}
+	c.pendingMu.Lock()
+	c.pending = append(c.pending, pendingFile{tmp, path, digest, create})
+	c.pendingMu.Unlock()
+	return nil
+}
+
+func (c *catalog) discardPending() {
+	for _, p := range c.pending {
+		if p.tmp != "" {
+			c.root.Remove(p.tmp)
+		}
+	}
+}
+
+func (c *catalog) commit(next catalogState) error {
+	if err := c.options.canceled(); err != nil {
+		return err
+	}
+	c.options.update(progress{publishing: true})
+	for i, p := range c.pending {
+		if p.create {
+			if err := publish(c.root, p.tmp, p.path, p.digest); err != nil {
+				return err
+			}
+		} else {
+			if err := c.root.Rename(p.tmp, p.path); err != nil {
+				return err
+			}
+			c.pending[i].tmp = ""
+		}
+	}
+	return c.save(next)
 }
 
 func (c *catalog) build(im *importer) error {
-	c.pages = pageTemplates(c.options.lang, c.options.libraryName)
-	policy := fmt.Sprintf("%d %q %t %s", im.cfg.MaxSize, im.cfg.AcceptedLanguages, c.options.readers, c.options.lang.text("es", "en"))
+	policy := fmt.Sprintf("%d %q %t %s", im.cfg.MaxSize, im.cfg.AcceptedLanguages, c.options.comicPages, c.options.lang.text("es", "en"))
 	next := catalogState{Version: catalogVersion, Source: im.cfg.ImportDir, Policy: policy, LibraryName: c.options.libraryName, PDFMode: c.pdfMode,
+		Edits: c.old.Edits, Aliases: c.old.Aliases, EPUBSearch: c.options.epubText, Language: c.options.lang,
 		Files: map[string]receipt{}, Books: map[string]catalogItem{}}
 	// Version 1 receipts refer to managed copies. Rebuild links from the
 	// input tree and leave the old books and rejected files untouched.
@@ -164,13 +225,17 @@ func (c *catalog) build(im *importer) error {
 		// Duplicates share all output artifacts, including the thumbnail.
 		present := make(map[string]bool, len(c.old.Books))
 		for name, rec := range c.old.Files {
-			if name == c.options.retry || rec.Hash != "" && rec.Hash == c.old.Files[c.options.retry].Hash || c.recheck[name] || c.recheck[rec.Hash] {
+			if err := c.options.canceled(); err != nil {
+				return err
+			}
+			if c.options.retryRejected && rec.Failed != "" || name == c.options.retry || rec.Hash != "" && rec.Hash == c.old.Files[c.options.retry].Hash || c.recheck[name] || c.recheck[rec.Hash] {
 				continue
 			}
 			if rec.Hash != "" {
 				valid, checked := present[rec.Hash]
 				if !checked {
 					item, ok := c.old.Books[rec.Hash]
+					item.restoreSource()
 					index := item.textIndex()
 					valid = ok && regular(c.root, item.Detail.Path, -1) &&
 						(!officeFormat(item.Format) || item.Office != nil) &&
@@ -204,7 +269,7 @@ func (c *catalog) build(im *importer) error {
 			if job == nil {
 				job = &catalogJob{outcome: res}
 				jobs[hash] = job
-			} else if res.path < job.path {
+			} else if preferred := next.Edits[hash].Preferred; res.path == preferred || job.path != preferred && res.path < job.path {
 				job.outcome = res
 			}
 			job.folders = append(job.folders, filepath.ToSlash(filepath.Dir(res.path)))
@@ -224,6 +289,9 @@ func (c *catalog) build(im *importer) error {
 		}
 		fmt.Fprintf(c.out, "[%d] %s  %s  %s\n", len(next.Files), status, res.path, res.record.Reason)
 	}
+	if err := c.options.canceled(); err != nil {
+		return err
+	}
 	if failures != 0 {
 		return fmt.Errorf(c.options.lang.text("Errores de importación (%d). Revisa %w", "Import errors (%d). Check %w"), failures, firstError)
 	}
@@ -234,76 +302,27 @@ func (c *catalog) build(im *importer) error {
 			continue
 		}
 		old := c.old.Books[hash]
-		// Rewrite legacy inline pages once to point at the shared assets.
-		if len(c.old.Assets) > 0 && old.Path == res.path && slices.Equal(old.Folders, res.folders) && c.old.LibraryName == next.LibraryName &&
+		old.restoreSource()
+		if (old.Format != "epub" || (old.EPUB != nil) == c.options.epubText) &&
 			(old.Format != "pdf" || c.old.PDFMode == next.PDFMode) {
+			old.Path, old.Folders = res.path, res.folders
 			next.Books[hash] = old
 			delete(jobs, hash)
 		} else {
 			res.book = old.Book
 		}
 	}
-	if err := c.renderAssets(&next); err != nil {
-		return err
-	}
 	if err := c.renderPages(jobs, im, next.Books); err != nil {
 		return err
 	}
-	names := make([]string, 0, len(next.Files))
-	for name, rec := range next.Files {
-		if item := next.Books[rec.Hash]; item.Format == "pdf" {
-			rec.Cover, rec.Reason = item.CoverPath, ""
-			if !item.HasCover {
-				rec.Reason = "PDF cover unavailable"
-			}
-			next.Files[name] = rec
-		}
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	report := make([]fileResult, 0, len(names))
-	primary := map[string]bool{}
-	for _, name := range names {
-		rec := next.Files[name]
-		row := fileResult{Name: name, Reason: rec.Reason}
-		switch {
-		case rec.Failed != "":
-			row.Status = c.options.lang.text("Rechazado", "Rejected")
-		case rec.Hash == "":
-			row.Status = c.options.lang.text("Excluido", "Filtered")
-		case primary[rec.Hash]:
-			row.Status = c.options.lang.text("Duplicado", "Duplicate")
-		default:
-			primary[rec.Hash] = true
-			item := next.Books[rec.Hash]
-			row.Status, row.Reason = c.options.lang.text("Indexado", "Indexed"), c.options.lang.textReport(item)
-		}
-		report = append(report, row)
-	}
-	var err error
-	next.Report, err = c.html("report.html", "report", report, c.old.Report.Digest)
-	if err != nil {
-		return err
-	}
-	if err := c.renderShelves(&next); err != nil {
-		return err
-	}
-	if c.old.Version != next.Version || c.old.LibraryName != next.LibraryName || c.old.Policy != policy || !slices.Equal(c.old.Assets, next.Assets) ||
-		c.old.PDFMode != next.PDFMode || c.old.TextSearch != next.TextSearch || c.old.FolderDirectory != next.FolderDirectory ||
-		len(jobs) != 0 || cached != len(report) || len(report) != len(c.old.Files) || next.Index != c.old.Index ||
-		next.Report != c.old.Report || next.Authors != c.old.Authors || !maps.Equal(next.AuthorPages, c.old.AuthorPages) {
-		if err := c.save(next); err != nil {
-			return err
-		}
-	}
-	if c.options.notify != nil {
-		c.options.update(progress{summary: fmt.Sprintf(c.options.lang.text("Libros %d · Archivos revisados %d · Reutilizados %d", "Books %d · Files checked %d · Reused %d"), len(next.Books), len(report), cached)})
-	}
-	fmt.Fprintf(c.out, "%d books • %d files checked • %d reused. See report.html for individual results.\n", len(next.Books), len(report), cached)
-	return nil
+	return c.finish(&next, cached)
 }
 
 func fileDigest(root *os.Root, path string) (string, error) {
+	return digestContext(nil, root, path)
+}
+
+func digestContext(ctx context.Context, root *os.Root, path string) (string, error) {
 	info, err := root.Lstat(path)
 	if err != nil {
 		return "", err
@@ -317,7 +336,7 @@ func fileDigest(root *os.Root, path string) (string, error) {
 	}
 	defer file.Close()
 	digest := sha256.New()
-	if _, err := io.Copy(digest, file); err != nil {
+	if _, err := io.Copy(digest, scanReader{ctx, file}); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%x", digest.Sum(nil)), nil
@@ -337,12 +356,15 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 	}
 	verified := make(map[string]string)
 	for name, rec := range c.old.Files {
+		if c.options.canceled() != nil {
+			return problems, first
+		}
 		if rec.Hash == "" {
 			continue
 		}
-		digest, err := fileDigest(inbox, name)
+		digest, err := digestContext(c.options.ctx, inbox, name)
 		if err != nil || digest != rec.Hash {
-			fmt.Fprintln(c.out, "Source missing or changed:", name)
+			fmt.Fprintln(c.out, c.options.lang.text("Original ausente o modificado:", "Source missing or changed:"), name)
 			c.recheck[name] = true
 			issue(name)
 		} else {
@@ -350,6 +372,9 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 		}
 	}
 	check := func(a artifact, hash string) {
+		if c.options.canceled() != nil {
+			return
+		}
 		digest, err := fileDigest(c.root, a.Path)
 		if err == nil {
 			if digest == a.Digest {
@@ -361,9 +386,9 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 		}
 		issue(a.Path)
 		if errors.Is(err, fs.ErrNotExist) {
-			fmt.Fprintln(c.out, "Missing:", a.Path)
+			fmt.Fprintln(c.out, c.options.lang.text("Falta:", "Missing:"), a.Path)
 		} else {
-			fmt.Fprintln(c.out, "Changed or unreadable:", a.Path)
+			fmt.Fprintln(c.out, c.options.lang.text("Modificado o ilegible:", "Changed or unreadable:"), a.Path)
 		}
 		if !c.options.repair {
 			return
@@ -403,6 +428,11 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 	if c.old.FolderDirectory.Path != "" {
 		check(c.old.FolderDirectory, "")
 	}
+	for _, a := range []artifact{c.old.SeriesDirectory, c.old.Manage} {
+		if a.Path != "" {
+			check(a, "")
+		}
+	}
 	for path, page := range c.old.AuthorPages {
 		if page.Signature != "" {
 			check(artifact{path, page.Digest}, "")
@@ -410,6 +440,9 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 	}
 	for hash, item := range c.old.Books {
 		check(item.Detail, hash)
+		if item.Base != nil && item.Base.CoverPath != "" && item.Base.CoverPath != item.CoverPath {
+			check(artifact{item.Base.CoverPath, item.Base.CoverDigest}, hash)
+		}
 		if index := item.textIndex(); index != nil {
 			check(*index, hash)
 		}

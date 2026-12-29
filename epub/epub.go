@@ -232,7 +232,8 @@ func (doc *packageDocument) series() (string, float64) {
 			}
 		}
 	}
-	if i := strings.LastIndexByte(series, '#'); i >= 0 {
+	// Only infer a position from the label when no explicit number exists.
+	if i := strings.LastIndexByte(series, '#'); i >= 0 && strings.TrimSpace(position) == "" {
 		suffix := strings.TrimSpace(series[i+1:])
 		if _, err := strconv.ParseFloat(suffix, 64); err == nil {
 			series, position = series[:i], suffix

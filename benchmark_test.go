@@ -215,6 +215,9 @@ func BenchmarkCatalog(b *testing.B) {
 				if scenario != "First" && !strings.Contains(log.String(), "153 reused") {
 					b.Fatal("unexpected reprocessing")
 				}
+				if state.SeriesDirectory.Path != "series.html" || state.Manage.Path != "manage.html" || strings.HasPrefix(state.LinkBase, "file:") {
+					b.Fatal("missing series, management or relative links")
+				}
 				if state.Authors.Path != "authors.html" || state.FolderDirectory.Path != "folders.html" {
 					b.Fatal("missing author or folder directory")
 				}
@@ -232,7 +235,7 @@ func BenchmarkCatalog(b *testing.B) {
 						b.Fatal(item.Note)
 					}
 					page := string(readFile(b, filepath.Join(opt.output, item.Detail.Path)))
-					checkOriginalLink(b, page, filepath.Join(opt.input, item.Path))
+					checkOriginalLink(b, page, opt.output, filepath.Join(opt.input, item.Path))
 					if strings.Contains(page, `id="read"`) || state.Files[item.Path].Hash != item.Hash {
 						b.Fatal("unexpected preview or source", item.Path)
 					}

@@ -1,0 +1,251 @@
+{{define "manage"}}{{template "head" (header (tr "Gestionar" "Manage") "")}}
+{{template "toolbar" "manage"}}
+<main class="manage">
+<h1>{{tr "Gestionar" "Manage"}}</h1>
+<p>{{tr "Revisa las copias y corrige el catálogo sin modificar los originales." "Review copies and correct the catalog without changing your originals."}}</p>
+<p class="muted">{{tr "Guarda los cambios en la lista, descarga el archivo y elige Opciones → Aplicar cambios en Booksing. Los cambios pendientes se pierden al cerrar esta página." "Queue your edits, download the file, then choose Options → Apply edits in Booksing. Pending edits are lost when you leave this page."}}</p>
+<div class="tools sticky"><button class="action" id="download" disabled>{{tr "Descargar cambios" "Download edits"}}</button>
+<span id="pending" role="status"></span></div>
+<details class="aliases">
+<summary>{{tr "Unificar nombres de autor" "Merge author aliases"}}</summary>
+<p>{{tr "Se aplica a todos los libros de este autor, incluidos los futuros." "Applies to all books by this author, including future imports."}}</p>
+<form class="tools" id="alias-form">
+<input id="alias" required list="authors" aria-label="{{tr "Alias" "Alias"}}" placeholder="{{tr "Nombre actual" "Current name"}}">
+<input id="canonical" required list="authors" aria-label="{{tr "Nombre preferido" "Preferred name"}}" placeholder="{{tr "Nombre preferido" "Preferred name"}}">
+<datalist id="authors"></datalist>
+<button type="submit">{{tr "Unificar" "Merge"}}</button></form>
+<div id="alias-list"></div>
+</details>
+<div class="tools">
+<input type="search" id="query" placeholder="{{tr "Título, autor, ISBN o ruta…" "Title, author, ISBN or path…"}}" aria-label="{{tr "Buscar libros" "Search books"}}">
+<select id="view" aria-label="{{tr "Mostrar" "Show"}}">
+<option value="all">{{tr "Todos los libros" "All books"}}</option>
+<option value="copies">{{tr "Copias idénticas" "Identical copies"}}</option>
+<option value="similar">{{tr "Posibles ediciones" "Possible editions"}}</option>
+<option value="issues">{{tr "Revisar metadatos" "Review metadata"}}</option>
+<option value="edited">{{tr "Corregidos" "Edited books"}}</option>
+<option value="queued">{{tr "Cambios pendientes" "Pending edits"}}</option>
+</select></div>
+<p class="muted" id="hint"></p>
+<p id="count" role="status"></p>
+<section id="books"></section>
+<button id="more">{{tr "Mostrar más" "Show more"}}</button>
+<dialog id="editor" aria-labelledby="edit-title">
+<form id="correction">
+<h2 id="edit-title"></h2>
+<div class="edit-fields">
+<label>{{tr "Título" "Title"}}<input id="title" required maxlength="1000"></label>
+<label>{{tr "Autor" "Author"}}<input list="authors" id="author" maxlength="1000"></label>
+<label>{{tr "Idioma" "Language"}}<input id="language" maxlength="40"></label>
+<label>{{tr "Serie" "Series"}}<input id="series" maxlength="1000"></label>
+<label>{{tr "Número" "Volume"}}<input id="volume" type="number" step="any"></label>
+<label>{{tr "Original preferido" "Preferred original"}}<select id="preferred"></select></label>
+</div>
+<label>{{tr "Nueva portada" "Replacement cover"}}<input id="image" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label>
+<label class="exact"><input id="clear-cover" type="checkbox">{{tr "Restaurar portada original" "Restore original cover"}}</label>
+<p role="alert" id="problem"></p>
+<div class="tools"><button class="action" type="submit">{{tr "Añadir cambio" "Queue edit"}}</button>
+<button type="button" id="restore">{{tr "Restaurar metadatos originales" "Reset to original metadata"}}</button>
+<button type="button" id="close">{{tr "Cancelar" "Cancel"}}</button></div>
+</form>
+</dialog>
+</main>
+<script type="application/json" id="catalog">{{.}}</script>
+<script src="assets/booksing.js"></script>
+<script>
+const data=JSON.parse(byID('catalog').textContent)
+byID('catalog').remove()
+const books=data.Books || [], view=byID('view'), query=byID('query'), editor=byID('editor')
+const edits={Version:1,Books:Object.create(null),Aliases:Object.create(null)}
+const related=new Map()
+const label=(tag,value,cls='')=>{
+  const el=document.createElement(tag)
+  el.textContent=value
+  if(cls)el.className=cls
+  return el
+}
+const size=n=> n<1024 ? n+' B' : n<1048576 ? (n/1024).toFixed(1)+' KiB' : (n/1048576).toFixed(2)+' MiB'
+const link=(text,url)=>{
+  const el=label('a',text)
+  el.href=url
+  el.target='_blank'
+  el.rel='noopener'
+  return el
+}
+for(const book of books){
+  book.key=fold([book.Title,book.Author,book.Series,book.ISBN,...book.Copies.map(c=>c.Name)].join(' '))
+  for(const key of book.Similar||[]){
+    if(!related.has(key)) related.set(key,[])
+    related.get(key).push(book)
+  }
+}
+let current,found,shown
+const fields={Title:'title',Author:'author',Series:'series',Language:'language',SeriesIndex:'volume',Preferred:'preferred'}
+function edit(b){
+  current=b
+  const draft=edits.Books[b.Hash]||{}
+  byID('correction').reset()
+  byID('edit-title').textContent=b.Title
+  byID('problem').textContent=''
+  byID('preferred').replaceChildren(new Option(tr('Automático','Automatic'),''),
+    ...b.Copies.map(c=>new Option(c.Name,c.Name)))
+  for(const [key,id] of Object.entries(fields)){
+    const value=draft[key]??b[key]
+    byID(id).value=value||''
+  }
+  byID('clear-cover').disabled=!b.CustomCover&&!draft.Cover
+  byID('clear-cover').checked=!!draft.RemoveCover
+  editor.showModal()
+}
+byID('close').onclick=()=>editor.close()
+byID('restore').onclick=()=>{
+  edits.Books[current.Hash]={Reset:true}
+  editor.close()
+  refresh()
+}
+byID('correction').onsubmit=async event=>{
+  event.preventDefault()
+  const b=current
+  const patch={}
+  for(const [key,id] of Object.entries(fields)){
+    const value=byID(id).value.trim()
+    const changed=key==='SeriesIndex'?Number(value):value
+    if(key==='Preferred'||changed!==b[key])patch[key]=changed
+  }
+  if(!patch.Title)return
+  const file=byID('image').files[0]
+  patch.RemoveCover=byID('clear-cover').checked
+  if(file){
+    if(file.size>16777216){byID('problem').textContent=tr('Máximo 16 MiB','Maximum 16 MiB');return}
+    const reader=new FileReader()
+    try{
+      patch.Cover=await new Promise((resolve,reject)=>{
+        reader.onload=()=>resolve(reader.result.split(',')[1])
+        reader.onerror=reject
+        reader.readAsDataURL(file)
+      })
+    }catch{byID('problem').textContent=tr('No se pudo leer la imagen','Could not read the image');return}
+    if(!editor.open || current!==b)return
+  }else if(!patch.RemoveCover)patch.Cover=edits.Books[b.Hash]?.Cover
+  edits.Books[b.Hash]=patch
+  editor.close()
+  refresh()
+}
+function row(b){
+  const block=document.createElement('article')
+  const cover=document.createElement('div')
+  if(b.Cover){
+    const img=new Image()
+    img.alt=''
+    img.dataset.cover=b.Cover
+    cover.append(img)
+  }else cover.append(label('span',b.Format,'format'))
+  const body=document.createElement('div')
+  const h=label('h3','')
+  h.append(link(b.Title,b.Detail))
+  body.append(h,label('small',[b.Author,b.Series,b.ISBN,b.Format.toUpperCase(),size(b.Size)].filter(Boolean).join(' · ')))
+  if(view.value==='issues') body.append(label('p',b.Issues.join(' · '),'notice'))
+  if(b.Copies.length>1)body.append(label('p',tr('Copias idénticas','Identical copies')+' · '+b.Copies.length+' · '+size(b.Size*(b.Copies.length-1))+tr(' adicionales',' extra')))
+  for(const c of b.Copies){
+    const p=label('p','')
+    p.append(link(c.Name,c.URL))
+    if(b.Copies.length>1 && c.Name===(b.Preferred||b.Copies[0].Name))p.append(label('small',tr(' · principal',' · primary')))
+    body.append(p)
+  }
+  for(const key of b.Similar||[]){
+    const list=document.createElement('details')
+    list.append(label('summary',tr('Posibles ediciones','Possible editions')+' · '+(key.startsWith('isbn:')?'ISBN':tr('título y autor','title and author'))))
+    for(const other of related.get(key))if(other!==b){
+      const p=label('p','')
+      p.append(link(other.Title+' · '+other.Copies[0].Name,other.Detail))
+      list.append(p)
+    }
+    body.append(list)
+  }
+  const actions=document.createElement('div')
+  const btn=label('button',tr('Editar','Edit'))
+  btn.onclick=()=>edit(b)
+  actions.append(btn)
+  if(edits.Books[b.Hash]){
+    const undo=label('button',tr('Deshacer','Undo'))
+    undo.onclick=()=>{delete edits.Books[b.Hash];refresh()}
+    actions.append(undo)
+  }
+  block.append(cover,body,actions)
+  return block
+}
+function more(){
+  const page=found.slice(shown,shown+40)
+  byID('books').append(...page.map(row))
+  shown+=page.length
+  byID('more').hidden=shown>=found.length
+  watchCovers(byID('books'))
+}
+function refresh(){
+  const terms=fold(query.value).split(/\s+/)
+  found=books.filter(b=>{
+    if(!terms.every(term=>b.key.includes(term)))return false
+    switch(view.value){
+      case 'copies':return b.Copies.length>1
+      case 'similar':return b.Similar?.length
+      case 'issues':return b.Issues?.length
+      case 'edited':return b.Edited
+      case 'queued':return edits.Books[b.Hash]
+      default:return true
+    }
+  })
+  const pending=Object.keys(edits.Books).length+Object.keys(edits.Aliases).length
+  byID('download').disabled=!pending
+  byID('pending').textContent=pending+tr(' pendientes',' pending')
+  byID('hint').textContent=view.value==='similar'?tr('Distinto contenido con el mismo ISBN o título y autor.','Different contents with the same ISBN or title and author.'):
+    tr('Espacio potencialmente recuperable en toda la biblioteca','Potentially recoverable across the library')+' · '+size(data.Extra)+tr(' (estimación, sin borrar archivos).',' (estimate, files stay in place).')
+  byID('count').textContent=found.length+(found.length===1?tr(' libro',' book'):tr(' libros',' books'))
+  shown=0
+  byID('books').replaceChildren()
+  more()
+}
+byID('more').onclick=more
+query.oninput=refresh
+view.onchange=refresh
+view.value=state.get('view')||'all'
+function aliases(){
+  const list=byID('alias-list')
+  list.replaceChildren()
+  for(const [name,target] of Object.entries({...data.Aliases,...edits.Aliases})){
+    if(!target)continue
+    const row=label('p',name+' → '+target+' ')
+    const remove=label('button',tr('Quitar','Remove'))
+    remove.onclick=()=>{
+      if(data.Aliases?.[name])edits.Aliases[name]=''
+      else delete edits.Aliases[name]
+      aliases()
+      refresh()
+    }
+    row.append(remove)
+    list.append(row)
+  }
+}
+for(const name of new Set(books.map(b=>b.Author)))byID('authors').append(new Option(name,name))
+byID('alias-form').onsubmit=event=>{
+  event.preventDefault()
+  const from=byID('alias').value.trim(),to=byID('canonical').value.trim()
+  if(!from||!to||from===to)return
+  edits.Aliases[from]=to
+  event.target.reset()
+  aliases()
+  refresh()
+}
+byID('download').onclick=()=>{
+  const blob=new Blob([JSON.stringify(edits)],{type:'application/json'})
+  if(blob.size>67108864){byID('pending').textContent=tr('Máximo 64 MiB por archivo','Maximum 64 MiB per file');return}
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(blob)
+  a.download='booksing-edits.json'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+aliases()
+refresh()
+const selected=books.find(b=>b.Hash===state.get('book'))
+if(selected)edit(selected)
+</script></body></html>{{end}}

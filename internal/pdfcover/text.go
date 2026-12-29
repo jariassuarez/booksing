@@ -1,6 +1,7 @@
 package pdfcover
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"io"
@@ -18,6 +19,10 @@ type OCR func(image.Image) (string, error)
 // Extract opens one document for both the thumbnail and text. A failed
 // thumbnail does not prevent indexing the rest of the document.
 func Extract(r io.ReaderAt, size int64, cover bool, pages int, ocr OCR) (jpeg []byte, text []string, err error) {
+	return ExtractContext(context.Background(), r, size, cover, pages, ocr)
+}
+
+func ExtractContext(ctx context.Context, r io.ReaderAt, size int64, cover bool, pages int, ocr OCR) (jpeg []byte, text []string, err error) {
 	text, err = withDocument(r, size, func(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, timer *time.Timer) ([]string, error) {
 		if cover {
 			jpeg, _ = renderThumbnail(instance, doc, 78)
@@ -28,6 +33,9 @@ func Extract(r io.ReaderAt, size int64, cover bool, pages int, ocr OCR) (jpeg []
 		var total int
 		text := make([]string, min(pages, maxPages))
 		for i := range text {
+			if err := ctx.Err(); err != nil {
+				return text, err
+			}
 			if !timer.Reset(20 * time.Second) {
 				return text, fmt.Errorf("PDF text extraction timed out")
 			}

@@ -7,9 +7,9 @@ import (
 	"github.com/jariassuarez/booksing/v12/internal/officetext"
 )
 
-// A non-nil Office record also remembers a completed attempt on an empty
+// A non-nil reader record also remembers a completed attempt on an empty
 // or unreadable document. Metadata-only catalogs have no such record.
-type officeIndex struct {
+type readerIndex struct {
 	Text    *artifact `json:",omitempty"`
 	Entries int
 }
@@ -23,6 +23,9 @@ func officeFormat(format string) bool {
 }
 
 func (item catalogItem) textIndex() *artifact {
+	if item.EPUB != nil {
+		return item.EPUB.Text
+	}
 	if item.Office != nil {
 		return item.Office.Text
 	}
@@ -49,7 +52,7 @@ func (c *catalog) renderOffice(item *catalogItem, res outcome, im *importer) err
 	if err := im.verifySource(res.source, f); err != nil {
 		return err
 	}
-	item.Office = &officeIndex{Entries: len(lines)}
+	item.Office = &readerIndex{Entries: len(lines)}
 	if textErr != nil {
 		item.Note = c.options.lang.text("No se pudo indexar todo el documento. Abre el original.", "Could not index the entire document. Open the original.")
 	} else if len(lines) == 0 {
@@ -77,6 +80,8 @@ func (l uiLanguage) textReport(item catalogItem) string {
 	switch {
 	case item.Format == "pdf":
 		note += fmt.Sprintf(l.text(" Páginas con texto para buscar %d/%d.", " Searchable pages %d/%d."), item.IndexedPages, item.Pages)
+	case item.EPUB != nil && item.EPUB.Entries > 0:
+		note += fmt.Sprintf(l.text(" Párrafos con texto %d.", " Searchable paragraphs %d."), item.EPUB.Entries)
 	case item.Office != nil && item.Office.Entries > 0:
 		label := l.text(" Celdas con texto %d.", " Searchable cells %d.")
 		if item.Format == "docx" {

@@ -10,7 +10,9 @@
 <nav aria-label="{{tr "Biblioteca" "Library"}}">
 <a href="{{$base}}index.html"{{if eq . "books"}} aria-current="page"{{end}}>{{tr "Todos los libros" "All books"}}</a>
 <a href="{{$base}}authors.html"{{if eq . "authors"}} aria-current="page"{{else if eq . "author"}} aria-current="true"{{end}}>{{tr "Autores" "Authors"}}</a>
+<a href="{{$base}}series.html"{{if eq . "series"}} aria-current="page"{{end}}>Series</a>
 <a href="{{$base}}folders.html"{{if eq . "folders"}} aria-current="page"{{end}}>{{tr "Carpetas" "Folders"}}</a>
+<a href="{{$base}}manage.html"{{if eq . "manage"}} aria-current="page"{{end}}>{{tr "Gestionar" "Manage"}}</a>
 <a href="{{$base}}report.html"{{if eq . "report"}} aria-current="page"{{end}}>{{tr "Informe de importación" "Import report"}}</a>
 </nav></header>{{end}}
 
@@ -20,13 +22,13 @@
 {{if .Name}}{{template "toolbar" "author"}}{{else}}{{template "toolbar" "books"}}{{end}}
 <main><h1>{{if .Name}}{{.Name}}{{else}}{{tr "Biblioteca" "My library"}}{{end}}</h1>
 <div class="tools"><input type="search" id="query" placeholder="{{tr "Buscar libros…" "Search books…"}}" aria-label="{{tr "Buscar por título, autor, carpeta, serie o ISBN" "Search title, author, folder, series or ISBN"}}">
-{{if .TextSearch}}<a class="action" id="pdf-link" title="{{tr "Buscar en PDF, Word y Excel" "Search PDF, Word and Excel files"}}" href="pdf-search.html">{{tr "Buscar en archivos" "Search contents"}}</a>{{end}}</div>
+{{if .TextSearch}}<a class="action" id="pdf-link" title="{{tr "Buscar en EPUB, PDF, Word y Excel" "Search EPUB, PDF, Word and Excel files"}}" href="pdf-search.html">{{tr "Buscar en archivos" "Search contents"}}</a>{{end}}</div>
 {{template "matching"}}
 {{template "options" .Options}}
 <nav aria-label="{{tr "Resultados" "Results"}}"><span id="count" aria-live="polite">{{template "bookCount" (len .Books)}}</span><button id="prev" hidden>{{tr "Anterior" "Previous"}}</button><button id="next" hidden>{{tr "Siguiente" "Next"}}</button></nav>
 <section id="shelf" class="grid">
-{{range .FirstPage}}<a class="card" data-kind="{{.Format}}" data-key="{{.Title}} {{.ISBN}}" data-author="{{authorName .Author}}" data-folders="{{folderJSON .Folders}}" data-language="{{.Language}}" data-series="{{.Series}}" data-publisher="{{.Publisher}}" data-size="{{.Size}}" data-pages="{{.Pages}}" href="{{$.Prefix}}{{.Detail.Path}}">
-<div class="art">{{if .CoverPath}}<img data-cover="{{$.Prefix}}{{.CoverPath}}" alt="">{{else}}<div class="placeholder"><span class="format">{{.Format}}</span><span>{{.Title}}</span></div>{{end}}</div><h3>{{.Title}}</h3><small>{{authorName .Author}}</small><span class="format">{{.Format}}</span></a>
+{{range .FirstPage}}<a class="card" data-kind="{{.Format}}" data-key="{{.Title}} {{.ISBN}}" data-author="{{authorName .Author}}" data-folders="{{folderJSON .Folders}}" data-language="{{.Language}}" data-series="{{.Series}}" data-volume="{{.SeriesIndex}}" data-added="{{.FirstSeen}}" data-publisher="{{.Publisher}}" data-size="{{.Size}}" data-pages="{{.Pages}}" href="{{$.Prefix}}{{.Detail.Path}}">
+<div class="art">{{if .CoverPath}}<img data-cover="{{$.Prefix}}{{.CoverPath}}" alt="">{{else}}<div class="placeholder"><span class="format">{{.Format}}</span><span>{{.Title}}</span></div>{{end}}</div><h3>{{.Title}}</h3><small>{{authorName .Author}}</small>{{if .Series}}<small>{{.Series}}{{if .SeriesIndex}} · #{{.SeriesIndex}}{{end}}</small>{{end}}<span class="format">{{.Format}}</span></a>
 {{end}}</section>
 {{with .More}}<script type="application/json" id="more-books">{{.}}</script>{{end}}
 <p id="empty" hidden>{{tr "No se encontraron libros." "No matching books."}}</p></main>
@@ -40,18 +42,20 @@
 <h1>{{.Title}}</h1><h2><a href="../{{authorPath .Author}}">{{authorName .Author}}</a></h2>
 <div class="folders"><strong>{{tr "Carpetas" "Folders"}}</strong>
 {{range .Folders}}<p>{{range $i, $part := breadcrumbs .}}{{if $i}}<span aria-hidden="true">/</span>{{end}}<a href="../index.html#folder={{$part.Path}}">{{$part.Name}}</a>{{end}}</p>{{end}}</div>
-{{if .Series}}<p>{{.Series}} {{if .SeriesIndex}}#{{.SeriesIndex}}{{end}}</p>{{end}}
+{{if .Series}}<p><a href="../series.html#series={{.Series}}">{{.Series}}</a> {{if .SeriesIndex}}#{{.SeriesIndex}}{{end}}</p>
+<nav class="volumes">{{with .Navigation.Previous}}<a href="../{{.}}">← {{tr "Tomo anterior" "Previous volume"}}</a>{{end}}
+{{with .Navigation.Next}}<a href="../{{.}}">{{tr "Tomo siguiente" "Next volume"}} →</a>{{end}}</nav>{{end}}
 <p class="muted">{{.Publisher}} {{if .ISBN}} · ISBN {{.ISBN}}{{end}}</p>
 <nav><a class="action" href="{{.Original}}">{{if eq .Format "pdf"}}{{tr "Leer PDF" "Read PDF"}}{{else}}{{tr "Abrir original" "Open original"}}{{end}}</a>
-{{if or .Text .Images (and .Office .Office.Text)}}<a href="#read">{{tr "Leer aquí" "Read here"}}</a>{{end}}</nav>
+{{if or (and .EPUB .EPUB.Text) .Images (and .Office .Office.Text)}}<a href="#read">{{tr "Leer aquí" "Read here"}}</a>{{end}}<a href="../manage.html#book={{.Hash}}">{{tr "Editar y ver copias" "Edit and view copies"}}</a></nav>
 {{if .Note}}<p class="muted">{{.Note}}</p>{{end}}
 <p class="description">{{.Description}}</p></div></section>
-{{if and .Office .Office.Text}}
-<section id="read" class="office-reader" data-kind="{{.Format}}" data-index="../{{.Office.Text.Path}}" hidden>
-<h2>{{if eq .Format "docx"}}{{tr "Texto del documento" "Document text"}}{{else}}{{tr "Celdas del libro" "Workbook cells"}}{{end}}</h2>
+{{if or (and .Office .Office.Text) (and .EPUB .EPUB.Text)}}
+<section id="read" class="office-reader" data-kind="{{.Format}}" data-index="../{{if .EPUB}}{{.EPUB.Text.Path}}{{else}}{{.Office.Text.Path}}{{end}}" hidden>
+<h2>{{if .EPUB}}{{tr "Leer EPUB" "Read EPUB"}}{{else if eq .Format "docx"}}{{tr "Texto del documento" "Document text"}}{{else}}{{tr "Celdas del libro" "Workbook cells"}}{{end}}</h2>
 <p class="muted">{{tr "Vista de texto. Abre el original para ver el formato completo." "Text preview. Open the original for full formatting."}}</p>
 <div class="tools sticky">
-{{if ne .Format "docx"}}<select id="sheet" aria-label="{{tr "Hoja de cálculo" "Worksheet"}}"></select>{{end}}
+{{if ne .Format "docx"}}<select id="sheet" aria-label="{{if .EPUB}}{{tr "Capítulo" "Chapter"}}{{else}}{{tr "Hoja de cálculo" "Worksheet"}}{{end}}"></select>{{end}}
 <button id="prev" disabled>{{tr "Anterior" "Previous"}}</button>
 <span id="number" role="status">{{tr "Cargando…" "Loading…"}}</span>
 <button id="next" disabled>{{tr "Siguiente" "Next"}}</button>
@@ -60,7 +64,7 @@
 </section>
 <script src="../assets/booksing.js"></script>
 {{end}}
-{{if .Text}}<article class="reader" id="read">{{.Text}}</article>{{end}}
+
 {{if .Images}}<div id="read"><div class="tools sticky"><button id="prev">{{tr "Anterior" "Previous"}}</button><span id="number" aria-live="polite"></span><button id="next">{{tr "Siguiente" "Next"}}</button></div>
 {{range .Images}}<img loading="lazy" class="comic" src="../{{.Path}}" alt="{{tr "Página del cómic" "Comic page"}}">{{end}}</div>
 <script src="../assets/booksing.js"></script>{{end}}
@@ -68,12 +72,17 @@
 
 {{define "report"}}{{template "head" (header (tr "Informe de importación" "Import report") "")}}
 {{template "toolbar" "report"}}
-<main><h1>{{tr "Informe de importación" "Import report"}}</h1><p>{{tr "Archivos revisados" "Files checked"}} · {{len .}}. {{tr "Los originales se conservan en la carpeta de entrada." "Original files stay in the input folder."}}</p>
+<main><h1>{{tr "Informe de importación" "Import report"}}</h1><p>{{tr "Archivos revisados" "Files checked"}} · {{len .Rows}}. {{tr "Los originales se conservan en la carpeta de entrada." "Original files stay in the input folder."}}</p>
+<section class="changes">
+{{range $i,$group:=.Groups}}<details><summary>{{$group.Label}} <b>{{len $group.Items}}</b></summary>
+{{range .Items}}<p>{{if .Detail}}<a href="{{.Detail}}">{{.Title}}</a>{{else}}{{.Title}}{{end}} · <small>{{.Name}}</small></p>{{else}}<p>{{tr "Sin resultados" "No entries"}}</p>{{end}}</details>{{end}}
+</section>
+<p><a href="manage.html#view=copies">{{tr "Revisar duplicados" "Review duplicates"}}</a></p>
 <p class="muted">{{tr "Para volver a procesar un archivo, corrígelo en la carpeta de entrada y vuelve a generar la biblioteca." "To retry a file, correct it in the input folder and generate the library again."}}</p>
 <div class="tools"><input type="search" aria-label="{{tr "Filtrar resultados" "Filter results"}}" id="query" placeholder="{{tr "Filtrar por archivo, estado o motivo" "Filter by filename, status or reason"}}"></div>
 {{template "matching"}}
 <table><thead><tr><th>{{tr "Ruta relativa" "Relative path"}}</th><th>{{tr "Resultado" "Result"}}</th><th>{{tr "Detalles" "Details"}}</th></tr></thead><tbody>
-{{range .}}<tr><td>{{.Name}}</td><td>{{.Status}}</td><td>{{.Reason}}</td></tr>{{end}}
+{{range .Rows}}<tr><td>{{.Name}}</td><td>{{.Status}}</td><td>{{.Reason}}</td></tr>{{end}}
 </tbody></table></main>
 <script src="assets/booksing.js"></script>
 <script>

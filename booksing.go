@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,8 @@ import (
 const batchSize = 256
 
 type importer struct {
+	ctx                    context.Context
+	exclude                map[string]bool
 	inbox, library, failed *os.Root
 	linkOriginals          bool
 	cfg                    configuration
@@ -93,6 +96,9 @@ func (im *importer) scan() <-chan outcome {
 	for i := 0; i < im.cfg.Workers; i++ {
 		workers.Go(func() {
 			for file := range jobs {
+				if im.ctx != nil && im.ctx.Err() != nil {
+					continue
+				}
 				rec, book, err := im.process(file)
 				results <- outcome{source: file, record: rec, book: book, err: err}
 			}
@@ -108,7 +114,13 @@ func (im *importer) scan() <-chan outcome {
 
 func (im *importer) discover(jobs chan<- source, results chan<- outcome) {
 	err := fs.WalkDir(im.inbox.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if im.ctx != nil && im.ctx.Err() != nil {
+			return fs.SkipAll
+		}
 		file := source{path: filepath.FromSlash(name)}
+		if im.exclude[file.path] && d != nil && d.IsDir() {
+			return fs.SkipDir
+		}
 		if err != nil {
 			results <- outcome{source: file, err: err}
 			return nil

@@ -61,7 +61,7 @@ func TestOfficeCatalog(t *testing.T) {
 			t.Fatal(b)
 		}
 		page := string(readFile(t, filepath.Join(output, b.Detail.Path)))
-		checkOriginalLink(t, page, filepath.Join(input, b.Path))
+		checkOriginalLink(t, page, output, filepath.Join(input, b.Path))
 		if b.PDFText != nil || len(b.Images) != 0 || strings.Contains(page, "Private body") ||
 			!strings.Contains(page, `id="read"`) || !strings.Contains(page, "Open original") || b.Office == nil || b.Office.Text == nil {
 			t.Fatal("unexpected preview or missing original", b.Path)

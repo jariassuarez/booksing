@@ -42,6 +42,8 @@ type shelfRecord struct {
 		Language  string   `json:"language,omitempty"`
 		Publisher string   `json:"publisher,omitempty"`
 		Series    string   `json:"series,omitempty"`
+		Volume    float64  `json:"volume,omitempty"`
+		Added     int64    `json:"added"`
 		Size      int64    `json:"size"`
 		Pages     int      `json:"pages"`
 	} `json:"dataset"`
@@ -59,6 +61,7 @@ func (s shelf) More() []shelfRecord {
 		r.Data.Kind, r.Data.ISBN, r.Data.Author, r.Data.Folders = b.Format, b.ISBN, b.Author, b.Folders
 		r.Data.Language, r.Data.Publisher, r.Data.Series = b.Language, b.Publisher, b.Series
 		r.Data.Size, r.Data.Pages = b.Size, b.Pages
+		r.Data.Volume, r.Data.Added = b.SeriesIndex, b.FirstSeen
 	}
 	return records
 }
@@ -135,6 +138,9 @@ func (c *catalog) renderShelves(next *catalogState) error {
 	groups := make(map[string][]*authorEntry)
 	next.AuthorPages = make(map[string]authorRecord, len(byPath))
 	for path, entry := range byPath {
+		if err := c.options.canceled(); err != nil {
+			return err
+		}
 		initial := lang.initial(entry.Name)
 		groups[initial] = append(groups[initial], entry)
 		record, err := c.renderAuthor(entry, folderOrder)
@@ -185,7 +191,7 @@ func (c *catalog) renderAuthor(entry *authorEntry, order *collate.Collator) (aut
 	h := sha256.New()
 	fmt.Fprintf(h, "%s %s %q %q\n", version, c.options.lang.text("es", "en"), c.options.libraryName, entry.Name)
 	for _, b := range entry.Books {
-		fmt.Fprintln(h, b.Hash, b.Detail.Digest)
+		fmt.Fprintln(h, b.Hash, b.Detail.Digest, b.FirstSeen)
 	}
 	signature := fmt.Sprintf("%x", h.Sum(nil))
 	prior := c.old.AuthorPages[entry.Path]

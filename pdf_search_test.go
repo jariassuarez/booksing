@@ -72,7 +72,7 @@ func TestPDFSearch(t *testing.T) {
 		!strings.Contains(search, "#page=") || !strings.Contains(read("index.html"), `href="pdf-search.html"`) {
 		t.Fatal("missing PDF search link, unique results, page links or custom title")
 	}
-	checkOriginalLink(t, search, filepath.Join(input, name))
+	checkOriginalLink(t, search, output, filepath.Join(input, name))
 	checkCompactOutput(t, output, false)
 	path := filepath.Join(output, item.PDFText.Path)
 	before, err := os.Stat(path)

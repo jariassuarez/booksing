@@ -2,7 +2,7 @@
 {{template "toolbar" "search"}}
 <main class="pdfsearch">
 <h1>{{tr "Buscar en archivos" "Search contents"}}</h1>
-<p>{{tr "Busca en páginas PDF, párrafos de Word y celdas de Excel." "Search PDF pages, Word paragraphs and Excel cells."}}</p>
+<p>{{tr "Busca en páginas PDF, párrafos de EPUB y Word, y celdas de Excel." "Search PDF pages, EPUB and Word paragraphs, and Excel cells."}}</p>
 <p class="muted">{{tr "Documentos con texto" "Documents with text"}} {{len .Documents}} / {{.Total}}{{if .Pages}} · {{tr "Páginas PDF con texto" "PDF pages with text"}} {{.IndexedPages}} / {{.Pages}}{{end}}</p>
 {{if and (not .OCR) (lt .IndexedPages .Pages)}}<p>{{tr "Para buscar en páginas escaneadas, activa el OCR local en Booksing y vuelve a generar el catálogo." "To search scanned pages, enable local OCR in Booksing and generate the catalog again."}}</p>{{end}}
 {{if .Documents}}

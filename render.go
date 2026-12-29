@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"path/filepath"
 	"strings"
 
 	"github.com/jariassuarez/booksing/v12/comic"
@@ -84,7 +83,6 @@ func (c *catalog) html(path, layout string, value any, previous string) (artifac
 type detailPage struct {
 	catalogItem
 	Original template.URL
-	Text     string
 }
 
 func (c *catalog) renderItem(res *catalogJob, im *importer) (catalogItem, error) {
@@ -111,17 +109,27 @@ func (c *catalog) renderItem(res *catalogJob, im *importer) (catalogItem, error)
 			return item, err
 		}
 	}
-	var text string
-	if c.options.readers && (item.Format == "epub" || item.Format == "cbz" || item.Format == "cbr") {
+	if c.options.epubText && item.Format == "epub" || c.options.comicPages && (item.Format == "cbz" || item.Format == "cbr") {
 		file, err := im.inbox.Open(res.path)
 		if err != nil {
 			return item, err
 		}
 		defer file.Close()
 		if item.Format == "epub" {
-			text, err = epub.Text(file, item.Size)
+			lines, err := epub.Paragraphs(file, item.Size)
+			item.EPUB = &readerIndex{Entries: len(lines)}
 			if err != nil {
 				item.Note = c.options.lang.text("No hay vista previa. Abre el EPUB original.", "Text preview unavailable. Open the original EPUB.")
+			} else {
+				data, err := encodeLines(lines)
+				if err != nil {
+					return item, err
+				}
+				index, err := c.write("epub-text/"+item.Hash+".js", data, "")
+				if err != nil {
+					return item, err
+				}
+				item.EPUB.Text = &index
 			}
 		} else {
 			archive, err := comic.Open(file, item.Size, item.Format)
@@ -129,6 +137,9 @@ func (c *catalog) renderItem(res *catalogJob, im *importer) (catalogItem, error)
 				return item, err
 			}
 			for n := 1; n <= archive.Pages(); n++ {
+				if err := c.options.canceled(); err != nil {
+					return item, err
+				}
 				data, err := archive.Page(n)
 				if err != nil {
 					item.Note = fmt.Sprintf(c.options.lang.text("No se pudo leer la página %d. Abre el cómic original.", "Page %d could not be decoded. Open the original comic."), n)
@@ -146,10 +157,7 @@ func (c *catalog) renderItem(res *catalogJob, im *importer) (catalogItem, error)
 			return item, err
 		}
 	}
-	link := originalURL(filepath.Join(im.cfg.ImportDir, res.path))
-	detail, err := c.html("pages/"+item.Hash+".html", "detail", detailPage{item, link, text}, c.old.Books[item.Hash].Detail.Digest)
-	item.Detail = detail
-	return item, err
+	return item, nil
 }
 
 // Render each distinct new book once. Workers own separate output paths and
@@ -168,6 +176,10 @@ func (c *catalog) renderPages(jobs map[string]*catalogJob, im *importer, books m
 	for range min(len(jobs), im.cfg.Workers) {
 		go func() {
 			for res := range input {
+				if err := c.options.canceled(); err != nil {
+					output <- result{err: err}
+					continue
+				}
 				item, err := c.renderItem(res, im)
 				output <- result{item, err}
 			}
@@ -182,6 +194,9 @@ func (c *catalog) renderPages(jobs map[string]*catalogJob, im *importer, books m
 	var firstErr error
 	for n := 1; n <= len(jobs); n++ {
 		r := <-output
+		if c.options.canceled() != nil {
+			continue
+		}
 		if r.err != nil {
 			fmt.Fprintln(c.out, "Page generation failed:", r.err)
 			if firstErr == nil {
@@ -192,6 +207,9 @@ func (c *catalog) renderPages(jobs map[string]*catalogJob, im *importer, books m
 		books[r.item.Hash] = r.item
 		c.options.update(progress{current: n, total: len(jobs), label: r.item.Title})
 		fmt.Fprintf(c.out, "Pages %d/%d  %s\n", n, len(jobs), r.item.Title)
+	}
+	if err := c.options.canceled(); err != nil {
+		return err
 	}
 	return firstErr
 }

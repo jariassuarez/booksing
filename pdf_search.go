@@ -16,7 +16,7 @@ import (
 func (c *catalog) preparePDFSearch() error {
 	c.pdfMode = "text"
 	if c.options.ocr {
-		ocr, languages, err := localOCR(c.options.lang)
+		ocr, languages, err := localOCR(c.options.ctx, c.options.lang)
 		if err != nil {
 			return err
 		}
@@ -27,6 +27,7 @@ func (c *catalog) preparePDFSearch() error {
 
 func (c *catalog) renderPDF(item *catalogItem, res outcome, im *importer) error {
 	old := c.old.Books[item.Hash]
+	old.restoreSource()
 	if res.cached {
 		item.CoverDigest = old.CoverDigest
 		if c.old.PDFMode == c.pdfMode {
@@ -39,7 +40,10 @@ func (c *catalog) renderPDF(item *catalogItem, res outcome, im *importer) error 
 		return err
 	}
 	defer file.Close()
-	cover, pages, textErr := pdfcover.Extract(file, item.Size, !res.cached, item.Pages, c.ocr)
+	cover, pages, textErr := pdfcover.ExtractContext(c.options.ctx, file, item.Size, !res.cached, item.Pages, c.ocr)
+	if err := c.options.canceled(); err != nil {
+		return err
+	}
 	if err := im.verifySource(res.source, file); err != nil {
 		return err
 	}
@@ -123,19 +127,19 @@ type textDirectory struct {
 }
 
 func (c *catalog) renderTextSearch(books []*catalogItem, next *catalogState, order *collate.Collator) (bool, error) {
-	directory := textDirectory{OCR: c.ocr != nil}
+	directory := textDirectory{OCR: strings.HasPrefix(next.PDFMode, "ocr-")}
 	for _, item := range books {
 		if item.Format == "pdf" {
 			directory.Pages += item.Pages
 			directory.IndexedPages += item.IndexedPages
-		} else if !officeFormat(item.Format) {
+		} else if !officeFormat(item.Format) && item.EPUB == nil {
 			continue
 		}
 		directory.Total++
 		if index := item.textIndex(); index != nil {
 			var link template.URL
 			if item.Format == "pdf" {
-				link = originalURL(filepath.Join(next.Source, item.Path))
+				link = originalLink(c.options.output, filepath.Join(next.Source, item.Path))
 			}
 			directory.Documents = append(directory.Documents, textSource{item, link, index.Path})
 		}

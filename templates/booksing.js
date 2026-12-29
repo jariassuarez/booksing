@@ -193,7 +193,13 @@ function bookFilters(nodes, changed) {
   })
   const sort = byID('sort'), exact = byID('exact')
   if (sort) {
-    sort.value = state.get('sort') || ''
+    const series = byID('series')
+    sort.value = state.get('sort') || (series?.value ? 'series' : '')
+    if (series) series.onchange = () => {
+      if (!sort.value && series.value) sort.value = 'series'
+      else if (!series.value && sort.value === 'series') sort.value = ''
+      changed()
+    }
     if (sort.selectedIndex < 0) sort.selectedIndex = 0
     sort.onchange = changed
   }
@@ -272,7 +278,13 @@ function card(record) {
   const title = document.createElement('h3'), author = document.createElement('small')
   title.textContent = record.title
   author.textContent = d.author
-  link.append(art,title,author,format)
+  link.append(art,title,author)
+  if(d.series){
+    const series=document.createElement('small')
+    series.textContent=d.series+(Number(d.volume)?' · #'+d.volume:'')
+    link.append(series)
+  }
+  link.append(format)
   return link
 }
 
@@ -295,9 +307,11 @@ function initShelf() {
     const words = searchWords(query.value)
     const {found, params} = filter(words)
     switch (sort.value) {
+      case 'series': found.sort((a,b) => collator.compare(a.dataset.series||'',b.dataset.series||'') ||
+        (Number(a.dataset.volume)||Infinity)-(Number(b.dataset.volume)||Infinity)); break
       case 'reverse': found.reverse(); break
       case 'author': found.sort((a,b) => collator.compare(a.dataset.author,b.dataset.author)); break
-      case 'size': case 'pages': found.sort((a,b) => b.dataset[sort.value] - a.dataset[sort.value]); break
+      case 'added': case 'size': case 'pages': found.sort((a,b) => b.dataset[sort.value] - a.dataset[sort.value]); break
     }
     page = Math.min(page, Math.max(0, Math.ceil(found.length / pageSize) - 1))
     const start = page * pageSize, end = Math.min(start + pageSize, found.length)
@@ -312,7 +326,7 @@ function initShelf() {
     if (link) {
       const pdf = new URLSearchParams()
       for (const key of ['folder','author','sensitive','whole']) if (params.has(key)) pdf.set(key,params.get(key))
-      if (['PDF','DOCX','XLS','XLSX','XLSM'].includes(params.get('f'))) pdf.set('f',params.get('f'))
+      if (['PDF','EPUB','DOCX','XLS','XLSX','XLSM'].includes(params.get('f'))) pdf.set('f',params.get('f'))
       if (query.value.trim()) pdf.set('q',query.value.trim())
       link.hash = pdf.toString()
     }
@@ -371,6 +385,10 @@ async function readTextIndex(path) {
 function textEntry(kind, line, index) {
   if (kind === 'pdf') return {label:tr('Página ','Page ') + (index+1), text:line}
   const [first, second, third] = line.split('\t')
+  if (kind === 'epub') {
+    const chapter = second || tr('Sección ','Section ') + first
+    return {label:chapter+' · ¶'+(index+1), sheet:chapter, text:third}
+  }
   if (kind === 'docx') return {label:tr('Párrafo ','Paragraph ') + first, text:second}
   return {label:first + ' · ' + second, sheet:first, cell:second, text:third}
 }
@@ -395,7 +413,7 @@ function initOfficeReader(reader) {
       const row = textEntry(reader.dataset.kind, lines[i], i)
       const block = document.createElement('div')
       const label = document.createElement('small'), text = document.createElement('p')
-      label.textContent = row.cell || row.label
+      label.textContent = reader.dataset.kind==='epub'?'¶'+(i+1):row.cell || row.label
       text.textContent = row.text
       block.append(label,text)
       if (i === index && highlight) {
@@ -429,7 +447,8 @@ function initOfficeReader(reader) {
             if (current?.name !== name) {
               current = {name, start:i, end:i}
               sections.push(current)
-              sheet.add(new Option(name, String(i)))
+              const title=reader.dataset.kind==='epub'?textEntry('epub',lines[i],i).sheet:name
+              sheet.add(new Option(title, String(i)))
             }
             current.end++
           }

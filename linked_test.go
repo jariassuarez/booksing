@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -24,7 +23,7 @@ func readCatalog(t testing.TB, output string) catalogState {
 }
 
 // Parse the actual href as a browser would, independently of the link builder.
-func checkOriginalLink(t testing.TB, page, original string) {
+func checkOriginalLink(t testing.TB, page, output, original string) {
 	t.Helper()
 	doc, err := html.Parse(strings.NewReader(page))
 	check(t, err)
@@ -33,17 +32,21 @@ func checkOriginalLink(t testing.TB, page, original string) {
 			continue
 		}
 		for _, attr := range node.Attr {
-			if attr.Key != "href" || !strings.HasPrefix(attr.Val, "file:") {
+			if attr.Key != "href" {
 				continue
 			}
 			u, err := url.Parse(attr.Val)
 			check(t, err)
-			path := u.Path
-			if runtime.GOOS == "windows" {
-				path = strings.TrimPrefix(path, "/")
+			if formatOf(u.Path) != formatOf(original) {
+				continue
 			}
-			if u.Host != "" || u.RawQuery != "" || u.Fragment != "" || filepath.FromSlash(path) != original {
-				t.Fatalf("unexpected link %q for %q", attr.Val, original)
+			base := output
+			if strings.Contains(page, `class="details"`) {
+				base = filepath.Join(output, "pages")
+			}
+			got := filepath.Join(base, filepath.FromSlash(u.Path))
+			if u.IsAbs() || u.Host != "" || u.RawQuery != "" || u.Fragment != "" || got != original {
+				t.Fatalf("unexpected link %q for %q, resolved to %q", attr.Val, original, got)
 			}
 			return
 		}
@@ -60,7 +63,7 @@ func checkCompactOutput(t testing.TB, output string, readers bool) {
 		switch {
 		case path == "books" || path == "failed":
 			t.Errorf("unexpected copy directory %s", path)
-		case readers && strings.HasPrefix(path, "images/"):
+		case readers && (strings.HasPrefix(path, "images/") || strings.HasPrefix(path, "epub-text/") && filepath.Ext(path) == ".js"):
 		case path == "assets/catalog.css", path == "assets/booksing.js":
 		case (strings.HasPrefix(path, "pdf-text/") || strings.HasPrefix(path, "office-text/")) && filepath.Ext(path) == ".js":
 		case d.IsDir(), path == catalogManifest, filepath.Ext(path) == ".html":
@@ -115,7 +118,7 @@ func TestLinkedCatalog(t *testing.T) {
 		if strings.Contains(page, `id="read"`) || len(b.Images) != 0 || !b.HasCover {
 			t.Errorf("expected a cover and no embedded reader for %s", b.Path)
 		}
-		checkOriginalLink(t, page, filepath.Join(input, b.Path))
+		checkOriginalLink(t, page, output, filepath.Join(input, b.Path))
 	}
 	check(t, run(append(args, "-audit"), io.Discard))
 	orig := filepath.Join(input, nested, "c.PDF")
@@ -144,7 +147,7 @@ func TestDuplicateOriginalLinks(t *testing.T) {
 		if len(state.Books) != 1 || item.Path != name {
 			t.Fatal("expected one book linked to", name)
 		}
-		checkOriginalLink(t, string(readFile(t, filepath.Join(output, item.Detail.Path))), filepath.Join(input, name))
+		checkOriginalLink(t, string(readFile(t, filepath.Join(output, item.Detail.Path))), output, filepath.Join(input, name))
 	}
 	add("b.cbz")
 	expect("b.cbz")
