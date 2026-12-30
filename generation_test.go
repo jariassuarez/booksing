@@ -37,7 +37,7 @@ func TestPortableLibrary(t *testing.T) {
 	verify := func() {
 		for _, page := range []string{item.Detail.Path, "pdf-search.html", "manage.html"} {
 			html := string(readFile(t, filepath.Join(opt.output, page)))
-			if strings.Contains(html, "file:") || strings.Contains(html, parent) {
+			if strings.Contains(html, "file:/") || strings.Contains(html, parent) {
 				t.Fatal("absolute path on", page)
 			}
 			if page != "manage.html" {

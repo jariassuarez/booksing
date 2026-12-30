@@ -67,12 +67,17 @@ func (c *catalog) republish(inbox *os.Root) error {
 			return fmt.Errorf("%s", c.options.lang.text("No hay originales para verificar.", "No indexed originals to verify."))
 		}
 		next.Source = c.options.input
+	} else if c.options.remove != "" {
+		next.forgetCopy(c.options.remove)
 	} else if err := c.importEdits(&next); err != nil {
 		return err
 	}
 	// A legacy preview used inline text. Only these EPUBs need conversion
 	// when relocating a pre-index catalog with readers enabled.
 	legacyReaders := next.LinkBase == "" && strings.HasSuffix(next.Policy, " true "+string(next.Language))
+	if legacyReaders && c.options.remove != "" {
+		return fmt.Errorf("%s", next.Language.text("Vuelve a generar el HTML.", "Generate the HTML again."))
+	}
 	if legacyReaders {
 		c.options.epubText = true
 		next.EPUBSearch = true

@@ -21,6 +21,7 @@ The default program opens a desktop window and generates an offline catalog link
 
 - Support moving both trees together to another mount. Explicit relocation must verify every indexed source before changing the recorded root, rejecting missing or different bytes and retaining valid text indexes. Exercise `TestPortableLibrary`.
 - Expose series in numeric order, display conflicts and possible gaps, and refresh neighboring links on removal. EPUB search is opt-in and separate from comic pages. It must open the selected paragraph and share an audited index with the reader. Verify `TestEPUBTextAndSeries`.
+- Open the containing folder of a selected source. Require desktop confirmation to move a verified individual file into recoverable storage. Refresh duplicates and omit trashed items from scans. Verify with `TestManageOriginals` and `TestFileSession`.
 - Show all identical paths and estimate extra bytes. Distinguish matching title and author or ISBN from identical content. Corrections, preferred paths, aliases and replacement covers must survive normal updates and support reset without modifying input files. Verify `TestCatalogCorrections`.
 - Preserve first-seen dates across renames. Distinguish additions, replacements, removals, new copies and failed imports. Allow exclusions, retries and cancellation before publication. Verify `TestChangeReportAndCancel`.
 - On reopening, restore the selected output profile and offer direct opening. Keep OCR opt-in, display all audit issues and lock out overlapping work. Verify `TestDesktop` on a display.

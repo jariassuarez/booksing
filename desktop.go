@@ -25,6 +25,7 @@ var bookIcon []byte
 // requests run in the background. The progress queue stays bounded.
 type desktop struct {
 	desktopUpdates
+	files                                      *fileSession
 	lang                                       uiLanguage
 	input, output                              *tk.TComboboxWidget
 	libraryName                                *tk.TEntryWidget
@@ -243,6 +244,9 @@ func newDesktop() *desktop {
 	place(buttons, 10, 0, 2, "ew", 6)
 	d.start = buttons.TButton(tk.Style("Accent.TButton"), tk.Command(func() { d.begin(false, false) }))
 	d.open = buttons.TButton(tk.Command(func() { d.openPage("index.html") }))
+	files := buttons.TButton(tk.Command(d.manageFiles))
+	translate(files.Window, "Gestionar archivos", "Manage files")
+	d.controls = append(d.controls, files.Window)
 	d.report = buttons.TButton(tk.Command(func() { d.openPage("report.html") }))
 	translate(d.start.Window, "Generar HTML", "Generate HTML")
 	translate(d.open.Window, "Abrir biblioteca", "Open library")
@@ -255,7 +259,7 @@ func newDesktop() *desktop {
 		}
 	}))
 	translate(d.stop.Window, "Cancelar", "Cancel")
-	tk.Pack(d.start, d.open, d.report, d.stop, tk.Side("left"), tk.Padx("0 6"))
+	tk.Pack(d.start, d.open, files, d.report, d.stop, tk.Side("left"), tk.Padx("0 6"))
 	tools := menu.TFrame()
 	place(tools, 6, 1, 1, "ew", gap)
 	d.audit = tools.TButton(tk.Command(func() { d.begin(true, false) }))
@@ -300,6 +304,7 @@ func newDesktop() *desktop {
 			return
 		}
 		d.rememberFolders()
+		d.closeFiles()
 		d.stopChecking()
 		tk.Destroy(tk.App)
 	})
@@ -359,6 +364,7 @@ func (d *desktop) runTask(opt options) {
 	if d.running {
 		return
 	}
+	d.closeFiles()
 	opt.input, opt.output, opt.lang = d.input.Textvariable(), d.output.Textvariable(), d.lang
 	opt.libraryName = d.libraryName.Textvariable()
 	opt.ocr, opt.epubText, opt.comicPages = d.ocr.Get() == "1", d.readers.Get() == "1", d.comics.Get() == "1"
@@ -411,7 +417,10 @@ func (d *desktop) runTask(opt options) {
 
 func (d *desktop) poll() {
 	if !d.running {
-		d.pollUpdate()
+		d.pollFiles()
+		if !d.running {
+			d.pollUpdate()
+		}
 		return
 	}
 	select {

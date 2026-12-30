@@ -39,7 +39,7 @@ type options struct {
 	audit, repair, readers                        bool
 	ocr                                           bool
 	epubText, comicPages, relocate, retryRejected bool
-	apply                                         string
+	apply, remove                                 string
 	exclude                                       []string
 	ctx                                           context.Context
 }

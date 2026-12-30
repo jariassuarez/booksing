@@ -119,7 +119,7 @@ func (im *importer) discover(jobs chan<- source, results chan<- outcome) {
 			return fs.SkipAll
 		}
 		file := source{path: filepath.FromSlash(name)}
-		if im.exclude[file.path] && d != nil && d.IsDir() {
+		if d != nil && d.IsDir() && (im.exclude[file.path] || strings.EqualFold(d.Name(), recoveryDir)) {
 			return fs.SkipDir
 		}
 		if err != nil {

@@ -56,9 +56,18 @@ Names sort as displayed, using the language selected for the catalog. Each book 
 
 Open **Import report** after generating. Expand the counts to see new books, changed files, removed books, new duplicate paths and failed imports. Moving a book within the collection keeps its first-seen date. **Options → Retry rejected** retries rejected files even if their size and timestamp are unchanged.
 
+## Open a source folder or delete one file
+
+Generate the HTML again for an existing library. In the desktop app, select the paired input and output and click **Gestionar archivos** (Manage files). Keep Booksing open and allow local access if the browser asks. Each path in **Manage** has its own actions.
+
+- **Open source folder** opens the containing directory in your file manager. In an ordinary offline tab the folder link opens in the browser when supported.
+- **Delete file…** asks for confirmation in the Booksing window. Check the full path, especially for the last copy. Booksing verifies the file, moves only that copy to a unique folder under `.booksing-trash` beside it and refreshes the catalog. Apply pending metadata edits and reload first. If you leave the management tab, use **Manage files** again to reconnect.
+
+The Booksing trash is separate from the system trash. It uses disk space until you empty it manually. To restore a file, show hidden folders, move the file back out of `.booksing-trash` and generate again. Scans skip directories named `.booksing-trash`. Old pages, thumbnails and search indexes can remain in the output. Use a fresh output folder if you need to exclude that content.
+
 ## Review duplicates and fix metadata
 
-1. Open **Manage** in the catalog or **Edit and view copies** on a book. Search by title, author, ISBN or path. **Identical copies** shows every location, the size per file and the potential savings. The estimate counts extra paths, so hard links and filesystem compression can reduce actual savings. **Possible editions** shows distinct content sharing an ISBN or title and author. Review these separately. Booksing never deletes originals.
+1. Open **Manage** in the catalog or **Edit and view copies** on a book. Search by title, author, ISBN or path. **Identical copies** shows every location, the size per file and the potential savings. The estimate counts extra paths, so hard links and filesystem compression can reduce actual savings. **Possible editions** shows distinct content sharing an ISBN or title and author. Review these separately. Scans and metadata edits leave originals in place.
 2. Choose **Edit**, then set the preferred original, correct the title, author, language or series, or select a JPEG, PNG, GIF or WebP cover up to 16 MiB. Choose **Queue edit**. Use **Review metadata** to find missing or suspicious fields. **Merge author aliases** applies a name change across the catalog, including future imports. You can remove a mapping or reset a book to its original metadata.
 3. Choose **Download edits** before leaving the page. In the desktop app select the same library, then **Options → Apply edits** and choose the downloaded `booksing-edits.json`. Refresh the browser. A static page cannot write directly to your catalog. The download can contain personal filenames and cover images. Keep it private.
 4. Corrections and replacement thumbnails live in the catalog manifest separately from the source values. They follow identical content through renames and regeneration. A changed file with different bytes gets its own identity.

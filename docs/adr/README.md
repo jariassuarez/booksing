@@ -79,3 +79,9 @@ The catalog identifies a book by digest, keeping the parsed fields and user corr
 ## ADR 013 · Share the EPUB text index and stage catalog publication
 
 The EPUB reader and search consume the same compressed, paragraph-addressable text. EPUB indexing and comic extraction can be selected independently. A presentation pass establishes series membership before writing neighboring links. During generation, mutable page changes remain staged until the final publication step. Cancellation before publication can leave new content-addressed media, which later runs can reuse. The existing single-writer assumption still applies.
+
+## ADR 014 · Keep source file actions in the desktop app
+
+The standalone HTML remains usable without a service. Choosing Manage files launches a local tab with a random session token in its fragment through a temporary private HTML file. The desktop listens on an ephemeral IPv4 loopback port and accepts POST requests with the matching host, token and null origin. The selected desktop roots and catalog receipts determine eligible paths. Changing the folder selection, starting generation or closing Booksing ends the session.
+
+A native confirmation precedes each move. A dedicated subdirectory beside the source allows recovery on shared drives without a system trash provider. This consumes space until manual cleanup. The single-writer assumption still applies. Generated artifacts can survive removal of their source.

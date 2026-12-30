@@ -72,16 +72,17 @@ type catalogState struct {
 }
 
 type catalog struct {
-	root      *os.Root
-	options   options
-	out       io.Writer
-	old       catalogState
-	recheck   map[string]bool
-	pages     *template.Template
-	pdfMode   string
-	ocr       pdfcover.OCR
-	pendingMu sync.Mutex
-	pending   []pendingFile
+	root          *os.Root
+	options       options
+	out           io.Writer
+	old           catalogState
+	recheck       map[string]bool
+	pages         *template.Template
+	pdfMode       string
+	ocr           pdfcover.OCR
+	beforePublish func() error
+	pendingMu     sync.Mutex
+	pending       []pendingFile
 }
 
 type fileResult struct{ Name, Status, Reason string }
@@ -198,6 +199,11 @@ func (c *catalog) commit(next catalogState) error {
 		return err
 	}
 	c.options.update(progress{publishing: true})
+	if c.beforePublish != nil {
+		if err := c.beforePublish(); err != nil {
+			return err
+		}
+	}
 	for i, p := range c.pending {
 		if p.create {
 			if err := publish(c.root, p.tmp, p.path, p.digest); err != nil {

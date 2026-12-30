@@ -2,10 +2,11 @@
 {{template "toolbar" "manage"}}
 <main class="manage">
 <h1>{{tr "Gestionar" "Manage"}}</h1>
-<p>{{tr "Revisa las copias y corrige el catálogo sin modificar los originales." "Review copies and correct the catalog without changing your originals."}}</p>
+<p>{{tr "Revisa las copias y corrige los metadatos." "Review copies and correct metadata."}}</p>
+<p id="file-help" class="notice"></p>
 <p class="muted">{{tr "Guarda los cambios en la lista, descarga el archivo y elige Opciones → Aplicar cambios en Booksing. Los cambios pendientes se pierden al cerrar esta página." "Queue your edits, download the file, then choose Options → Apply edits in Booksing. Pending edits are lost when you leave this page."}}</p>
 <div class="tools sticky"><button class="action" id="download" disabled>{{tr "Descargar cambios" "Download edits"}}</button>
-<span id="pending" role="status"></span></div>
+<span id="pending" role="status"></span><span id="file-status" role="status"></span></div>
 <details class="aliases">
 <summary>{{tr "Unificar nombres de autor" "Merge author aliases"}}</summary>
 <p>{{tr "Se aplica a todos los libros de este autor, incluidos los futuros." "Applies to all books by this author, including future imports."}}</p>
@@ -131,6 +132,60 @@ byID('correction').onsubmit=async event=>{
   editor.close()
   refresh()
 }
+const desktop=location.protocol==='file:' && state.get('desktop')
+const connected=desktop && /^\d{1,5}\/[A-Z2-7]{26,}$/.test(desktop)
+byID('file-help').textContent=connected?
+  tr('Confirma en la ventana de Booksing para mover el archivo a .booksing-trash en su carpeta de origen.', 'Confirm in the Booksing window to move the file into .booksing-trash in its source folder.'):
+  tr('Para eliminar archivos, pulsa «Gestionar archivos» en la aplicación de escritorio.', 'To delete files, choose “Manage files” in the desktop app.')
+let working=false
+async function fileAction(action,b,c){
+  if(working)return
+  const status=byID('file-status')
+  const trash=action==='trash'
+  if(trash && !byID('download').disabled){
+    status.textContent=tr('Aplica primero los cambios pendientes y recarga la página.', 'Apply pending edits first and reload the page.')
+    return
+  }
+  working=true
+  byID('books').inert=true
+  byID('alias-form').inert=true
+  byID('alias-list').inert=true
+  status.textContent=trash?tr('Confirma en la ventana de Booksing…','Confirm in the Booksing window…'):tr('Abriendo…','Opening…')
+  try{
+    const response=await fetch('http://127.0.0.1:'+desktop,{
+      method:'POST',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
+      body:JSON.stringify({Action:action,Name:c.Name,Hash:b.Hash})
+    })
+    if(!response.ok){status.textContent=await response.text();return}
+    if(trash){
+      state.delete('book')
+      state.set('view',view.value)
+      state.set('query',query.value)
+      state.set('removed','1')
+      location.replace('#'+state)
+      location.reload()
+    }else status.textContent=''
+  }catch{
+    status.textContent=tr('Vuelve a pulsar «Gestionar archivos» en Booksing y permite el acceso local.', 'Choose “Manage files” again in Booksing and allow local access.')
+  }finally{
+    working=false
+    byID('books').inert=byID('alias-form').inert=byID('alias-list').inert=false
+  }
+}
+function copyActions(b,c){
+  const tools=label('span','','copy-actions')
+  const folder=tr('Abrir carpeta de origen','Open source folder')
+  if(!connected){
+    tools.append(link(folder,new URL('.',new URL(c.URL,location.href))))
+  }else{
+    const open=label('button',folder)
+    open.onclick=()=>fileAction('folder',b,c)
+    const remove=label('button',tr('Eliminar archivo…','Delete file…'),'danger')
+    remove.onclick=()=>fileAction('trash',b,c)
+    tools.append(open,remove)
+  }
+  return tools
+}
 function row(b){
   const block=document.createElement('article')
   const cover=document.createElement('div')
@@ -150,6 +205,7 @@ function row(b){
     const p=label('p','')
     p.append(link(c.Name,c.URL))
     if(b.Copies.length>1 && c.Name===(b.Preferred||b.Copies[0].Name))p.append(label('small',tr(' · principal',' · primary')))
+    p.append(copyActions(b,c))
     body.append(p)
   }
   for(const key of b.Similar||[]){
@@ -198,7 +254,7 @@ function refresh(){
   byID('download').disabled=!pending
   byID('pending').textContent=pending+tr(' pendientes',' pending')
   byID('hint').textContent=view.value==='similar'?tr('Distinto contenido con el mismo ISBN o título y autor.','Different contents with the same ISBN or title and author.'):
-    tr('Espacio potencialmente recuperable en toda la biblioteca','Potentially recoverable across the library')+' · '+size(data.Extra)+tr(' (estimación, sin borrar archivos).',' (estimate, files stay in place).')
+    tr('Espacio potencialmente recuperable en toda la biblioteca','Potentially recoverable across the library')+' · '+size(data.Extra)+tr(' (estimación).',' (estimate).')
   byID('count').textContent=found.length+(found.length===1?tr(' libro',' book'):tr(' libros',' books'))
   shown=0
   byID('books').replaceChildren()
@@ -208,6 +264,12 @@ byID('more').onclick=more
 query.oninput=refresh
 view.onchange=refresh
 view.value=state.get('view')||'all'
+query.value=state.get('query')||''
+if(connected && state.has('removed')){
+  byID('file-status').textContent=tr('Archivo movido a la papelera de Booksing.','File moved to Booksing trash.')
+  state.delete('removed')
+  history.replaceState(null,'','#'+state)
+}
 function aliases(){
   const list=byID('alias-list')
   list.replaceChildren()

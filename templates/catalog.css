@@ -221,3 +221,9 @@ th:first-child{width:45%}th:nth-child(2){width:20%}
  .manage dialog label{margin:6px 0}
  .manage input,.manage button,.manage select{padding:8px;font-size:14px}
 }
+.manage .copy-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 14px}
+.manage .copy-actions button{margin:0;padding:6px 10px;font-size:14px}
+.manage .danger{color:#a53625}
+@media(prefers-color-scheme:dark){.manage .danger{color:#ffac9f}}
+#file-status{font-size:14px;overflow-wrap:anywhere;flex:1 1 200px}
+#file-status:empty{display:none}
