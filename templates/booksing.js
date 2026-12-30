@@ -4,6 +4,34 @@ const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowe
 const tr = (es, en) => document.documentElement.lang === 'es' ? es : en
 const collator = new Intl.Collator(document.documentElement.lang, {sensitivity:'accent',numeric:true})
 
+function initTheme() {
+  const root=document.documentElement
+  const key='booksing-theme'
+  const picker=document.getElementById('theme')
+  if(!picker)return
+  picker.value=root.dataset.theme||'system'
+  picker.onchange=()=>{
+    root.dataset.theme=picker.value
+    try {localStorage.setItem(key,picker.value)} catch {}
+    const url=new URL(location.href)
+    url.searchParams.set('theme',picker.value)
+    try {history.replaceState(null,'',url)} catch {}
+  }
+  // Local file storage can be isolated per page. Carry the choice only
+  // on catalog links, leaving the original files and downloads alone.
+  function carry(event){
+    const link=event.target.closest('a[href]')
+    if(!link||!root.dataset.theme||location.protocol!=='file:')return
+    const url=new URL(link.href)
+    if(!url.pathname.endsWith('.html')||url.protocol!=='file:')return
+    url.searchParams.set('theme',root.dataset.theme)
+    link.href=url.href
+  }
+  document.addEventListener('click',carry)
+  document.addEventListener('auxclick',carry)
+}
+initTheme()
+
 // Keep matching rules identical on the shelf, directories and text results.
 // Canonically equivalent accents match even in case-sensitive searches.
 const sensitive = byID('sensitive'), whole = byID('whole')
@@ -363,7 +391,7 @@ if (document.querySelector('.comic')) initComic()
 
 // A sibling script works with file: URLs. Gzip data stays out of the shelf
 // and is loaded only during a search or when the reader is opened.
-async function readTextIndex(path) {
+async function loadIndex(path) {
   const script = document.createElement('script')
   try {
     await new Promise((resolve, reject) => {
@@ -372,14 +400,92 @@ async function readTextIndex(path) {
       script.src = path
       document.head.append(script)
     })
-    const binary = atob(script.pdfData)
-    const bytes = new Uint8Array(binary.length)
-    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i)
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
-    return (await new Response(stream).text()).split('\n')
+    return script.pdfData
   } finally {
     script.remove()
   }
+}
+
+async function decodeIndex(data) {
+  const binary = atob(data)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i)
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+  return (await new Response(stream).text()).split('\n')
+}
+
+async function readTextIndex(path) {
+  return decodeIndex(await loadIndex(path))
+}
+
+// Must agree with searchFilter in Go. Missing filters on older catalogs
+// always fall through to the document search.
+function candidateTest(terms) {
+  const keys = new Set()
+  for (const word of fold(terms.join(' ')).match(/[a-z0-9]{3,}/g) || []) {
+    for (let i=2; i<word.length; i++) {
+      keys.add((word.charCodeAt(i-2)*131+word.charCodeAt(i-1))*131+word.charCodeAt(i))
+    }
+  }
+  return source => {
+    if (!keys.size || !source.dataset.filter) return true
+    const bits = atob(source.dataset.filter)
+    for (const key of keys) {
+      const bit = key % (8*bits.length)
+      if (!(bits.charCodeAt(bit>>3) & (1<<(bit%8)))) return false
+    }
+    return true
+  }
+}
+
+async function searchDocument({data, kind, terms, matchCase, boundary, phrase}) {
+  const lines = await decodeIndex(data)
+  const hits = [], [first, ...rest] = terms
+  for (let i=0; i<lines.length; i++) {
+    const {label,text} = textEntry(kind, lines[i], i)
+    const key = matchCase ? text.normalize('NFC') : fold(text)
+    const pos = position(key,first,phrase || boundary)
+    if (pos<0 || !rest.every(term => position(key,term,boundary)>=0)) continue
+    const end = pos+first.length
+    hits.push({label, number:i+1,
+      before:(pos>85?'…':'') + text.slice(Math.max(0,pos-85),pos),
+      match:text.slice(pos,end),
+      after:text.slice(end,end+110) + (text.length>end+110?'…':'')})
+  }
+  return hits
+}
+
+// Load sibling scripts on the page (also works on file:), then hand off
+// decompression and matching. Use the same functions if workers are blocked.
+function searchRunner() {
+  let worker, pending
+  function stop() {
+    worker?.terminate()
+    worker = null
+    pending?.(null)
+    pending = null
+  }
+  try {
+    const code = [
+      'const fold = '+fold, 'const wordChar = '+wordChar,
+      'const tr = (es,en) => '+(document.documentElement.lang==='es'?'es':'en'),
+      position, textEntry, decodeIndex, searchDocument,
+      'onmessage = e => searchDocument(e.data).then(postMessage.bind(self), () => postMessage(null))'
+    ].join(';\n')
+    const url = URL.createObjectURL(new Blob([code], {type:'text/javascript'}))
+    try { worker = new Worker(url) } finally { URL.revokeObjectURL(url) }
+    worker.onerror = () => {worker?.terminate(); worker=null; pending?.(false); pending=null}
+    worker.onmessage = e => {pending?.(e.data); pending = null}
+  } catch {stop()}
+  return {stop, async run(request) {
+    if (!worker) return searchDocument(request)
+    const result = await new Promise(resolve => {
+      pending = resolve
+      worker.postMessage(request)
+    })
+    if (result === false || (result === null && worker)) return searchDocument(request)
+    return result
+  }}
 }
 
 function textEntry(kind, line, index) {

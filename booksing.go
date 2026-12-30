@@ -24,6 +24,7 @@ const batchSize = 256
 type importer struct {
 	ctx                    context.Context
 	exclude                map[string]bool
+	inventory              map[string]receipt
 	inbox, library, failed *os.Root
 	linkOriginals          bool
 	cfg                    configuration
@@ -124,6 +125,9 @@ func (im *importer) discover(jobs chan<- source, results chan<- outcome) {
 		}
 		if err != nil {
 			results <- outcome{source: file, err: err}
+			return nil
+		}
+		if _, known := im.inventory[file.path]; im.inventory != nil && !known {
 			return nil
 		}
 		format := formatOf(name)

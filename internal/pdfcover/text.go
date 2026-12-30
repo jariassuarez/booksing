@@ -23,6 +23,11 @@ func Extract(r io.ReaderAt, size int64, cover bool, pages int, ocr OCR) (jpeg []
 }
 
 func ExtractContext(ctx context.Context, r io.ReaderAt, size int64, cover bool, pages int, ocr OCR) (jpeg []byte, text []string, err error) {
+	return ExtractProgress(ctx, r, size, cover, pages, ocr, nil)
+}
+
+// ExtractProgress reports the physical page before potentially slow local OCR.
+func ExtractProgress(ctx context.Context, r io.ReaderAt, size int64, cover bool, pages int, ocr OCR, report func(int, int, bool)) (jpeg []byte, text []string, err error) {
 	text, err = withDocument(r, size, func(instance pdfium.Pdfium, doc references.FPDF_DOCUMENT, timer *time.Timer) ([]string, error) {
 		if cover {
 			jpeg, _ = renderThumbnail(instance, doc, 78)
@@ -42,7 +47,13 @@ func ExtractContext(ctx context.Context, r io.ReaderAt, size int64, cover bool, 
 			page := requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: i}}
 			value, err := pageText(instance, page)
 			if err == nil && strings.TrimSpace(value) == "" && ocr != nil {
+				if report != nil {
+					report(i, len(text), true)
+				}
 				value, err = recognizePage(instance, page, timer, ocr)
+			}
+			if report != nil {
+				report(i+1, len(text), false)
 			}
 			if err != nil {
 				if first == nil {

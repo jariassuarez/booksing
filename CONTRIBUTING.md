@@ -21,6 +21,8 @@ With a graphical display, run `BOOKSING_TEST_GUI=1 go test -count=1 -run '^TestD
 
 ### Offline browser checks
 
+Run `BOOKSING_TEST_BROWSER=chromium go test -count=1 -run '^TestCatalogBrowser$' .` with Chromium installed. The test opens disposable file URLs in a temporary profile and checks editing, themes, document filtering, background search and the fallback without workers.
+
 Generate a catalog with a book in `COMICS/Marvel`, a duplicate in `LITERATURE`, another book in `COMICS PLUS` and a book at the root. Open `index.html` from disk. In **Folders**, expand `COMICS` and `Marvel`, open the book and go Back. Check that the open branches return and that a search reveals matching books and their ancestors. Use the grid icon to open the corresponding shelf. In **Options**, check that expanding a branch preserves the current filter and selecting `COMICS` includes the nested book once and excludes `COMICS PLUS`. Combine author, format and metadata filters, try a sort order and open a detail page. Verify Back restores the selection and that the folder links select the correct paths. Check the folder and author selection on the content search page, including a folder with no indexed documents. Repeat on a narrow screen and verify that Reset filters restores the entire shelf.
 
 Include `Café`, `café`, `Cafe` and `Cafés` in metadata, Word paragraphs, Excel cells and PDF pages. Test **Match case and accents** and **Whole words** independently and together. Check that the shelf passes those settings and the query to content search. Open hits on later pages of the Office reader, switch worksheets, and verify PDF page numbers.

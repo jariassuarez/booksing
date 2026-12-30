@@ -12,6 +12,10 @@ Download the [Windows executable](https://github.com/jariassuarez/booksing/relea
 4. Booksing automatically indexes text in PDF, Word and Excel files. **Keep the output private.** Local OCR, **Search and read EPUBs** and **Comic pages** start off. You can enable EPUB search independently of comic images. Saving comic images can use substantial disk space. Click **Generar HTML** (Generate HTML).
 5. Click **Abrir biblioteca** (Open library) to open `index.html` in your browser. **Ver informe** (View report) shows the outcome for each file.
 
+**Appearance.** In **Options**, click the theme button beside the language switch to cycle through system, dark and light themes. The desktop saves this choice. The offline catalog and optional web client have independent theme selectors in the header.
+
+During generation, the desktop shows the current stage and file. Once the amount of work is known, the bar shows progress within that stage. PDF processing also shows individual pages and identifies local OCR work.
+
 You can click **Open library** after restarting, even when your original drive is disconnected. Booksing opens the selected output folder’s existing `index.html`. After a successful export, choosing its output again restores the paired input, name, language, EPUB and comic options, and excluded subfolders. OCR remains opt-in.
 
 **Options → Exclude folders** skips whole branches of the input tree. Add them with the folder picker or enter one relative path per line. Remove a line to include the folder again. **Cancel** stops a scan or generation before publication. Newly generated media may remain for the next run. Repair and final publication run to completion.
@@ -63,7 +67,12 @@ Generate the HTML again for an existing library. In the desktop app, select the 
 - **Open source folder** opens the containing directory in your file manager. In an ordinary offline tab the folder link opens in the browser when supported.
 - **Delete file…** asks for confirmation in the Booksing window. Check the full path, especially for the last copy. Booksing verifies the file, moves only that copy to a unique folder under `.booksing-trash` beside it and refreshes the catalog. Apply pending metadata edits and reload first. If you leave the management tab, use **Manage files** again to reconnect.
 
-The Booksing trash is separate from the system trash. It uses disk space until you empty it manually. To restore a file, show hidden folders, move the file back out of `.booksing-trash` and generate again. Scans skip directories named `.booksing-trash`. Old pages, thumbnails and search indexes can remain in the output. Use a fresh output folder if you need to exclude that content.
+### Restore a file or clean the output
+
+- **Options → Trash** lists recoverable files under the selected input folder and estimates their total size. Select one entry and confirm **Restore selected**, then generate HTML again. Booksing leaves an occupied destination untouched. On drives without hard links, move the file manually from its hidden `.booksing-trash` subfolder. Scans skip these folders.
+- **Options → Clean library** previews unused generated pages, thumbnails, comic images and text indexes in the selected output. Review the paths and estimated size before confirming permanent removal. Cleanup skips active, changed and untracked files. It leaves originals and the separate Booksing trash alone.
+
+Older catalogs can contain untracked files. For an export limited to specific documents, generate in a fresh output folder.
 
 ## Review duplicates and fix metadata
 
@@ -140,7 +149,7 @@ Run the program again with the same folders. Booksing reuses existing metadata a
 
 To rename a library, enter a different name and generate again. Enter **Booksing** to restore the default. You can also edit the plain text inside `<title>` or the header’s `<strong>` in an individual HTML file. Those edits survive normal updates and integrity checks. Renaming the library replaces both fields across the catalog.
 
-Under **Options**, use **Comprobar integridad** (Check integrity) to verify files without changing them. The desktop lists every detected problem in a scrollable window. If a generated file is damaged, **Reparar** (Repair) asks for confirmation before setting aside the changed output and rebuilding from verified originals. Repair cannot restore a missing original.
+Under **Options**, use **Comprobar integridad** (Check integrity) to verify files without changing them. The desktop lists every detected problem in a scrollable window. If a generated file is damaged, **Reparar** (Repair) asks for confirmation before setting aside the changed output and rebuilding from verified originals. Repair uses the saved inventory and generation settings. An OCR catalog requires its original Tesseract language configuration. Repair cannot restore a missing original. Run a normal generation to discover new files or change options.
 
 ## Optional automation
 
@@ -170,6 +179,7 @@ For scripts, supply both folder paths. Remove the former `-pdf-text` flag from s
 | `-ocr` | Use locally installed Tesseract for PDF pages without embedded text. |
 | `-languages en,nl` | Limit results to matching metadata languages. By default all languages are included. |
 | `-max-size BYTES` | Skip larger files. The default is unlimited. |
+| `-progress` | Print processing stages, current files and remaining work when totals are known. |
 | `-workers N` | Choose 1–64 workers. Automatic mode uses up to 8. |
 
 An EPUB preview follows the reading order and omits embedded scripts, original layout and illustrations. Open the original for full formatting. Unsupported or encrypted files may be rejected. For edits that preserve file size and modification time, use an audit or an explicit retry.

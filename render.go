@@ -95,7 +95,9 @@ func (c *catalog) renderItem(res *catalogJob, im *importer) (catalogItem, error)
 	} else if item.HasCover {
 		item.CoverPath = res.record.Cover
 		if res.cached {
-			item.CoverDigest = c.old.Books[item.Hash].CoverDigest
+			old := c.old.Books[item.Hash]
+			old.restoreSource()
+			item.CoverDigest = old.CoverDigest
 		} else {
 			var err error
 			item.CoverDigest, err = fileDigest(c.root, item.CoverPath)
@@ -121,6 +123,7 @@ func (c *catalog) renderItem(res *catalogJob, im *importer) (catalogItem, error)
 			if err != nil {
 				item.Note = c.options.lang.text("No hay vista previa. Abre el EPUB original.", "Text preview unavailable. Open the original EPUB.")
 			} else {
+				item.SearchFilter = searchFilter(lines)
 				data, err := encodeLines(lines)
 				if err != nil {
 					return item, err
@@ -166,13 +169,22 @@ func (c *catalog) renderPages(jobs map[string]*catalogJob, im *importer, books m
 	if len(jobs) == 0 {
 		return nil
 	}
-	c.options.update(progress{total: len(jobs)})
+	c.options.report("Portadas e índices", "Covers and indexes", 0, len(jobs), "")
 	type result struct {
 		item catalogItem
 		err  error
 	}
 	input := make(chan *catalogJob)
 	output := make(chan result)
+	// Route PDF worker events through the collector so that progress and
+	// regular CLI output always share the same writer on one goroutine.
+	observer := c.options
+	var events chan progress
+	if observer.notify != nil {
+		events = make(chan progress)
+		c.options.notify = func(p progress) { events <- p }
+		defer func() { c.options.notify = observer.notify }()
+	}
 	for range min(len(jobs), im.cfg.Workers) {
 		go func() {
 			for res := range input {
@@ -192,8 +204,15 @@ func (c *catalog) renderPages(jobs map[string]*catalogJob, im *importer, books m
 		close(input)
 	}()
 	var firstErr error
-	for n := 1; n <= len(jobs); n++ {
-		r := <-output
+	for n := 0; n < len(jobs); {
+		var r result
+		select {
+		case p := <-events:
+			observer.update(p)
+			continue
+		case r = <-output:
+			n++
+		}
 		if c.options.canceled() != nil {
 			continue
 		}
@@ -205,7 +224,7 @@ func (c *catalog) renderPages(jobs map[string]*catalogJob, im *importer, books m
 			continue
 		}
 		books[r.item.Hash] = r.item
-		c.options.update(progress{current: n, total: len(jobs), label: r.item.Title})
+		observer.report("Portadas e índices", "Covers and indexes", n, len(jobs), r.item.Title)
 		fmt.Fprintf(c.out, "Pages %d/%d  %s\n", n, len(jobs), r.item.Title)
 	}
 	if err := c.options.canceled(); err != nil {

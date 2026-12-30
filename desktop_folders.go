@@ -18,6 +18,7 @@ const recentFolderLimit = 10
 // The first entry in each list is the current selection. Restoring paths
 // never probes a network drive, creates output folders or starts a scan.
 type folderHistory struct {
+	Theme           string `json:",omitempty"`
 	Inputs, Outputs []string
 	Profiles        []libraryProfile `json:",omitempty"`
 }
@@ -95,6 +96,7 @@ func (h folderHistory) save() error {
 func (d *desktop) rememberFolders() {
 	d.resultDir = d.output.Textvariable()
 	next := folderHistory{
+		Theme:    d.recent.Theme,
 		Inputs:   recentFolders(d.input.Textvariable(), d.recent.Inputs),
 		Outputs:  recentFolders(d.output.Textvariable(), d.recent.Outputs),
 		Profiles: d.recent.Profiles,
@@ -183,10 +185,10 @@ func (d *desktop) editExclusions() {
 	dialog.WmTitle(d.lang.text("Excluir carpetas", "Exclude folders"))
 	tk.WmTransient(dialog, tk.App)
 	tk.Pack(dialog.TLabel(tk.Txt(d.lang.text("Una subcarpeta relativa por línea. Borra la línea para incluirla.", "One relative folder per line. Delete a line to include it."))), tk.Padx(12), tk.Pady(10))
-	list := dialog.Text(tk.Width(58), tk.Height(9), tk.Wrap("none"))
+	list := dialog.Text(tk.Background(colors.panel), tk.Foreground(colors.ink), tk.Insertbackground(colors.ink), tk.Width(58), tk.Height(9), tk.Wrap("none"))
 	list.Insert("end", strings.Join(d.excluded, "\n"))
 	tk.Pack(list, tk.Fill("both"), tk.Expand(true), tk.Padx(12))
-	warning := dialog.TLabel(tk.Foreground("#9c3827"))
+	warning := dialog.TLabel(tk.Style("Error.TLabel"))
 	tk.Pack(warning)
 	buttons := dialog.TFrame()
 	tk.Pack(buttons, tk.Pady(8))
@@ -237,7 +239,7 @@ func (d *desktop) showIssues(report string) {
 	dialog := tk.Toplevel()
 	dialog.WmTitle(d.lang.text("Informe de integridad", "Integrity report"))
 	var scroll *tk.TScrollbarWidget
-	listing := dialog.Text(tk.Width(80), tk.Height(20), tk.Wrap("word"), tk.Yscrollcommand(func(e *tk.Event) { e.ScrollSet(scroll) }))
+	listing := dialog.Text(tk.Background(colors.panel), tk.Foreground(colors.ink), tk.Insertbackground(colors.ink), tk.Width(80), tk.Height(20), tk.Wrap("word"), tk.Yscrollcommand(func(e *tk.Event) { e.ScrollSet(scroll) }))
 	scroll = dialog.TScrollbar(tk.Command(func(e *tk.Event) { e.Yview(listing) }))
 	tk.Pack(scroll, tk.Side("right"), tk.Fill("y"))
 	tk.Pack(listing, tk.Fill("both"), tk.Expand(true))

@@ -30,7 +30,8 @@ func (c *catalog) renderPDF(item *catalogItem, res outcome, im *importer) error 
 	old.restoreSource()
 	if res.cached {
 		item.CoverDigest = old.CoverDigest
-		if c.old.PDFMode == c.pdfMode {
+		if c.old.PDFMode == c.pdfMode && (old.Note == "" || c.old.Language == c.options.lang) {
+			item.SearchFilter = old.SearchFilter
 			item.PDFText, item.IndexedPages, item.Note = old.PDFText, old.IndexedPages, old.Note
 			return nil
 		}
@@ -40,7 +41,14 @@ func (c *catalog) renderPDF(item *catalogItem, res outcome, im *importer) error 
 		return err
 	}
 	defer file.Close()
-	cover, pages, textErr := pdfcover.ExtractContext(c.options.ctx, file, item.Size, !res.cached, item.Pages, c.ocr)
+	report := func(done, total int, ocr bool) {
+		if ocr {
+			c.options.report("OCR · páginas completadas", "OCR · pages completed", done, total, item.Title)
+		} else {
+			c.options.report("Páginas PDF", "PDF pages", done, total, item.Title)
+		}
+	}
+	cover, pages, textErr := pdfcover.ExtractProgress(c.options.ctx, file, item.Size, !res.cached, item.Pages, c.ocr, report)
 	if err := c.options.canceled(); err != nil {
 		return err
 	}
@@ -70,6 +78,7 @@ func (c *catalog) renderPDF(item *catalogItem, res outcome, im *importer) error 
 	if item.IndexedPages == 0 {
 		return nil
 	}
+	item.SearchFilter = searchFilter(pages)
 	data, err := encodeLines(pages)
 	if err != nil {
 		return err

@@ -37,7 +37,8 @@ var officeSlots = make(chan struct{}, 2)
 
 func (c *catalog) renderOffice(item *catalogItem, res outcome, im *importer) error {
 	old := c.old.Books[item.Hash]
-	if res.cached && old.Office != nil {
+	if res.cached && old.Office != nil && (old.Note == "" || c.old.Language == c.options.lang) {
+		item.SearchFilter = old.SearchFilter
 		item.Office, item.Note = old.Office, old.Note
 		return nil
 	}
@@ -61,6 +62,7 @@ func (c *catalog) renderOffice(item *catalogItem, res outcome, im *importer) err
 	if len(lines) == 0 {
 		return nil
 	}
+	item.SearchFilter = searchFilter(lines)
 	data, err := encodeLines(lines)
 	if err != nil {
 		return err

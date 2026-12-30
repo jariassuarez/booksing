@@ -21,13 +21,6 @@ func (l uiLanguage) text(es, en string) string {
 	return es
 }
 
-type progress struct {
-	current, total int
-	label          string
-	summary        string
-	publishing     bool
-}
-
 type options struct {
 	lang                                          uiLanguage
 	notify                                        func(progress)
@@ -76,6 +69,7 @@ func run(args []string, out io.Writer) error {
 		flags.PrintDefaults()
 	}
 	lang := flags.String("lang", "es", "catalog language (es or en)")
+	verbose := flags.Bool("progress", false, "show stage, completed and remaining work")
 	flags.StringVar(&opt.input, "input", "", "source folder")
 	flags.StringVar(&opt.output, "output", "", "catalog folder")
 	flags.StringVar(&opt.libraryName, "name", "", "name in page headers and browser titles (default Booksing or the saved name)")
@@ -115,6 +109,13 @@ func run(args []string, out io.Writer) error {
 		return errors.New("-lang must be es or en")
 	}
 	opt.lang = uiLanguage(*lang)
+	if *verbose {
+		opt.notify = func(p progress) {
+			if p.stage != "" {
+				fmt.Fprintln(out, p.text(opt.lang))
+			}
+		}
+	}
 	return generate(opt, out)
 }
 
@@ -175,6 +176,9 @@ func generate(opt options, out io.Writer) error {
 	opt.output, opt.input = output, input
 	opt.epubText = opt.epubText || opt.readers
 	opt.comicPages = opt.comicPages || opt.readers
+	if err := opt.canceled(); err != nil {
+		return err
+	}
 	exclude := make(map[string]bool)
 	for _, path := range opt.exclude {
 		path = filepath.Clean(filepath.FromSlash(path))
@@ -183,12 +187,9 @@ func generate(opt options, out io.Writer) error {
 		}
 		exclude[path] = true
 	}
-	if err := opt.canceled(); err != nil {
-		return err
-	}
 	c := catalog{root: root, options: opt, out: out}
 	defer c.discardPending()
-	if !opt.audit && !opt.relocate && opt.apply == "" {
+	if !opt.audit && !opt.repair && !opt.relocate && opt.apply == "" {
 		if err := c.preparePDFSearch(); err != nil {
 			return err
 		}
@@ -205,6 +206,22 @@ func generate(opt options, out io.Writer) error {
 	}
 	if opt.relocate || opt.apply != "" {
 		return c.republish(inbox)
+	}
+	if opt.repair {
+		if err := c.restoreSettings(); err != nil {
+			return err
+		}
+		opt = c.options
+		clear(exclude)
+		for _, path := range opt.exclude {
+			exclude[filepath.Clean(filepath.FromSlash(path))] = true
+		}
+		if err := c.preparePDFSearch(); err != nil {
+			return err
+		}
+		if opt.ocr && c.pdfMode != c.old.PDFMode {
+			return fmt.Errorf("repair requires %s", c.old.PDFMode)
+		}
 	}
 	if opt.audit || opt.repair {
 		issues, first := c.audit(inbox)
@@ -226,6 +243,11 @@ func generate(opt options, out io.Writer) error {
 		return err
 	}
 	im := importer{inbox: inbox, library: root, linkOriginals: true, cfg: cfg, zone: time.UTC, ctx: opt.ctx, exclude: exclude}
+	// Older catalogs did not save folder exclusions. Keep repairs within
+	// the saved inventory, including when new directories have appeared.
+	if opt.repair {
+		im.inventory = c.old.Files
+	}
 	if err := c.build(&im); err != nil {
 		return err
 	}

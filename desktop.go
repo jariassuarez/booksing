@@ -34,7 +34,7 @@ type desktop struct {
 	excluded                                   []string
 	cancelJob                                  context.CancelFunc
 	stop, exclude, apply, retry, relocate      *tk.TButtonWidget
-	optionsButton                              *tk.TButtonWidget
+	optionsButton, theme                       *tk.TButtonWidget
 	optionsOpen                                bool
 	scans                                      *tk.TCheckbuttonWidget
 	start, open, report, audit, repair, toggle *tk.TButtonWidget
@@ -49,6 +49,7 @@ type desktop struct {
 }
 
 type desktopResult struct {
+	preview     *maintenancePlan
 	message     string
 	err         error
 	installed   bool
@@ -66,14 +67,6 @@ func launchDesktop() error {
 	return nil
 }
 
-const (
-	green = "#155b47"
-	ink   = "#172521"
-	muted = "#52655e"
-	paper = "#faf9f5"
-	rule  = "#cbd6cf"
-)
-
 // Use the built-in theme so the same colors work on both platforms. Base
 // spacing on Tk's scaled system font and compact it on short displays.
 func desktopStyle() (int, int) {
@@ -84,31 +77,18 @@ func desktopStyle() (int, int) {
 	line := font.MetricsLinespace(tk.App)
 	gap := max(3, min(line/3, height/105))
 	formWidth := min(max(480, font.Measure(tk.App, "0")*64), width-14*gap)
-	tk.StyleConfigure(".", tk.Background(paper), tk.Foreground(ink), tk.Bordercolor(rule), tk.Focuscolor(green))
-	tk.StyleConfigure("TEntry", tk.Padding(gap+2), tk.Fieldbackground("white"))
-	tk.StyleMap("TEntry", tk.Bordercolor, "focus", green)
-	tk.StyleConfigure("TCombobox", tk.Padding(gap+2), tk.Fieldbackground("white"))
-	tk.StyleMap("TCombobox", tk.Bordercolor, "focus", green)
-	tk.StyleConfigure("TButton", tk.Padding(fmt.Sprintf("%d %d", gap*2, gap)), tk.Background("#e5eee8"),
-		tk.Foreground(green), tk.Bordercolor(rule), tk.Lightcolor("#e5eee8"), tk.Darkcolor("#e5eee8"))
-	tk.StyleMap("TButton", tk.Background, "disabled", "#f0f1ee", "pressed", "#c5e1d3", "active", "#d4e6dc",
-		tk.Foreground, "disabled", "#74827a", tk.Bordercolor, "focus", green)
-	tk.StyleConfigure("Accent.TButton", tk.Background(green), tk.Foreground("white"),
-		tk.Bordercolor(green), tk.Lightcolor(green), tk.Darkcolor(green), tk.Focuscolor("white"))
-	tk.StyleMap("Accent.TButton", tk.Background, "disabled", "#dae2dd", "pressed", "#093628", "active", "#104b3a",
-		tk.Foreground, "disabled", muted, "active", "white")
-	tk.StyleConfigure("TCheckbutton", tk.Indicatorcolor("white"))
-	tk.StyleMap("TCheckbutton", tk.Background, "active", "#e5eee8", tk.Indicatorcolor, "selected", "#addcc5")
-	tk.StyleConfigure("Horizontal.TProgressbar", tk.Background(green), tk.Troughcolor("#e5eee8"),
-		tk.Lightcolor(green), tk.Darkcolor(green), tk.Bordercolor(rule))
+	applyPalette(gap)
 	return gap, formWidth
 }
 
 func newDesktop() *desktop {
+	recent := loadFolders()
+	systemDark := detectDark()
+	choosePalette(recent.Theme, systemDark)
 	gap, width := desktopStyle()
 	tk.App.WmTitle("Booksing " + version)
 	tk.App.IconPhoto(tk.NewPhoto(tk.Data(bookIcon)))
-	d := &desktop{lang: "es", recent: loadFolders(), updates: make(chan progress, 1), done: make(chan desktopResult, 1)}
+	d := &desktop{lang: "es", recent: recent, updates: make(chan progress, 1), done: make(chan desktopResult, 1)}
 	frame := tk.TFrame(tk.Padding(4 * gap))
 	tk.Pack(frame, tk.Fill("both"), tk.Expand(true))
 	tk.GridColumnConfigure(frame, 0, tk.Weight(1))
@@ -118,14 +98,12 @@ func newDesktop() *desktop {
 	translate := func(w *tk.Window, es, en string) {
 		d.translations = append(d.translations, func(lang uiLanguage) { w.Configure(tk.Txt(lang.text(es, en))) })
 	}
-	place(frame.TLabel(tk.Txt("Booksing"), tk.Font("TkDefaultFont", 20, "bold"), tk.Foreground(green)), 0, 0, 1, "w", 0)
+	place(frame.TLabel(tk.Txt("Booksing"), tk.Font("TkDefaultFont", 20, "bold"), tk.Style("Accent.TLabel")), 0, 0, 1, "w", 0)
 	tk.GridColumnConfigure(frame, 0, tk.Minsize(width-18*gap))
 	// The folder picker and options occupy the same space. Toggling never
 	// recenters the window or moves the action buttons out of reach.
 	stack := frame.TNotebook(tk.Style("Pages.TNotebook"), tk.Takefocus(false))
 	tk.StyleLayout("Pages.TNotebook.Tab", "null")
-	tk.StyleConfigure("Pages.TNotebook", tk.Borderwidth(0), tk.Padding(0),
-		tk.Bordercolor(paper), tk.Lightcolor(paper), tk.Darkcolor(paper))
 	place(stack, 1, 0, 2, "nsew", 2*gap)
 	form, menu := stack.TFrame(), stack.TFrame()
 	tk.GridColumnConfigure(form, 0, tk.Weight(1))
@@ -143,7 +121,7 @@ func newDesktop() *desktop {
 	}))
 	place(d.optionsButton, 0, 1, 1, "e", 0)
 	group := func(row int, es, en string) {
-		label := menu.TLabel(tk.Font("TkDefaultFont", 10, "bold"), tk.Foreground(green))
+		label := menu.TLabel(tk.Font("TkDefaultFont", 10, "bold"), tk.Style("Accent.TLabel"))
 		translate(label.Window, es, en)
 		tk.Grid(label, tk.Row(row), tk.Column(0), tk.Sticky("w"), tk.Padx(fmt.Sprintf("0 %d", 3*gap)), tk.Pady(gap))
 	}
@@ -153,7 +131,9 @@ func newDesktop() *desktop {
 	group(3, "Búsqueda", "Search")
 	group(5, "Actualizaciones", "Updates")
 	group(6, "Mantenimiento", "Maintenance")
-	d.toggle = menu.TButton(tk.Command(func() {
+	appearance := menu.TFrame()
+	place(appearance, 0, 1, 1, "w", gap)
+	d.toggle = appearance.TButton(tk.Command(func() {
 		if d.lang == "es" {
 			d.lang = "en"
 		} else {
@@ -162,8 +142,38 @@ func newDesktop() *desktop {
 		d.translate()
 	}))
 	translate(d.toggle.Window, "English", "Español")
-	place(d.toggle, 0, 1, 1, "w", gap)
-	subtitle := form.TLabel(tk.Foreground(muted), tk.Wraplength(width))
+	theme := appearance.TButton()
+	d.theme = theme
+	themeLabel := func(lang uiLanguage) {
+		label := lang.text("Tema del sistema", "System theme")
+		switch d.recent.Theme {
+		case "light":
+			label = lang.text("Tema claro", "Light theme")
+		case "dark":
+			label = lang.text("Tema oscuro", "Dark theme")
+		}
+		theme.Configure(tk.Txt(label))
+	}
+	d.translations = append(d.translations, themeLabel)
+	theme.Configure(tk.Command(func() {
+		switch d.recent.Theme {
+		case "dark":
+			d.recent.Theme = "light"
+		case "light":
+			d.recent.Theme = ""
+		default:
+			d.recent.Theme = "dark"
+		}
+		choosePalette(d.recent.Theme, systemDark)
+		applyPalette(gap)
+		themeLabel(d.lang)
+		if err := d.recent.save(); err != nil {
+			d.status.Configure(tk.Txt(visibleText(err.Error())))
+		}
+	}))
+	d.controls = append(d.controls, theme.Window)
+	tk.Pack(d.toggle, theme, tk.Side("left"), tk.Padx("0 6"))
+	subtitle := form.TLabel(tk.Style("Muted.TLabel"), tk.Wraplength(width))
 	translate(subtitle.Window, "Crea una biblioteca sin mover ni copiar los originales.", "Build an offline library while keeping your originals in place.")
 	place(subtitle, 0, 0, 2, "w", gap)
 
@@ -208,7 +218,7 @@ func newDesktop() *desktop {
 	}
 	d.input = folder(2, "Carpeta de entrada", "Input folder", true, d.recent.Inputs)
 	d.output = folder(4, "Carpeta de salida", "Output folder", false, d.recent.Outputs)
-	help := form.TLabel(tk.Wraplength(width), tk.Foreground(muted))
+	help := form.TLabel(tk.Wraplength(width), tk.Style("Muted.TLabel"))
 	translate(help.Window, "Elige una carpeta vacía o un catálogo de Booksing. El catálogo incluye texto de PDF, Word y Excel. Mantenlo privado y conserva los originales.", "Use an empty folder or an existing Booksing catalog. The catalog includes PDF, Word and Excel text. Keep it private and keep the originals available.")
 	place(help, 6, 0, 2, "w", gap*2)
 	d.libraryName = menu.TEntry(tk.Textvariable(""))
@@ -224,7 +234,7 @@ func newDesktop() *desktop {
 	translate(comics.Window, "Páginas de cómics", "Comic pages")
 	tk.Pack(read, comics, tk.Side("left"), tk.Padx("0 10"))
 	place(content, 2, 1, 1, "w", gap)
-	automatic := menu.TLabel(tk.Foreground(muted))
+	automatic := menu.TLabel(tk.Style("Muted.TLabel"))
 	translate(automatic.Window, "Se indexa el texto de PDF, Word y Excel", "PDF, Word and Excel text is indexed automatically")
 	place(automatic, 3, 1, 1, "w", gap)
 	d.ocr = tk.Variable("0")
@@ -238,7 +248,7 @@ func newDesktop() *desktop {
 	place(d.updateButton, 5, 1, 1, "w", gap)
 	d.bar = frame.TProgressbar(tk.Mode("determinate"), tk.Maximum(100))
 	place(d.bar, 8, 0, 2, "ew", gap)
-	d.status = frame.TLabel(tk.Wraplength(width), tk.Justify("left"), tk.Foreground(muted))
+	d.status = frame.TLabel(tk.Wraplength(width), tk.Justify("left"), tk.Style("Muted.TLabel"))
 	place(d.status, 9, 0, 2, "ew", gap)
 	buttons := frame.TFrame()
 	place(buttons, 10, 0, 2, "ew", 6)
@@ -294,6 +304,8 @@ func newDesktop() *desktop {
 	translate(d.apply.Window, "Aplicar cambios…", "Apply edits…")
 	translate(d.relocate.Window, "Reubicar…", "Relocate…")
 	tk.Pack(d.exclude, d.apply, d.relocate, tk.Side("left"), tk.Padx("0 6"))
+	group(8, "Espacio", "Storage")
+	d.maintenanceButtons(menu, gap)
 	d.controls = append(d.controls, comics.Window, d.exclude.Window, d.apply.Window, d.relocate.Window, d.retry.Window)
 	d.controls = append(d.controls, d.libraryName.Window, read.Window, d.updateButton.Window, d.toggle.Window, d.start.Window, d.audit.Window, d.repair.Window)
 	d.selectOutput()
@@ -385,8 +397,8 @@ func (d *desktop) runTask(opt options) {
 	if opt.audit || opt.repair || opt.relocate {
 		stage = d.lang.text("Verificando archivos…", "Verifying files…")
 	}
-	d.status.Configure(tk.Foreground(muted), tk.Txt(stage))
-	result := desktopResult{saveProfile: !opt.audit && opt.apply == ""}
+	d.status.Configure(tk.Style("Muted.TLabel"), tk.Txt(stage))
+	result := desktopResult{saveProfile: !opt.audit && !opt.repair && opt.apply == ""}
 	if opt.audit {
 		result.message = d.lang.text("Comprobación completada sin errores.", "Integrity check passed.")
 	}
@@ -439,7 +451,7 @@ func (d *desktop) poll() {
 			d.installed = true
 			d.bar.Configure(tk.Value(100))
 			if err := d.restart(d.updater); err != nil {
-				d.status.Configure(tk.Foreground("#9c3827"), tk.Txt(d.lang.text(
+				d.status.Configure(tk.Style("Error.TLabel"), tk.Txt(d.lang.text(
 					"Actualización instalada. No se pudo reiniciar Booksing. Cierra y vuelve a abrir la aplicación.",
 					"Update installed. Booksing could not restart. Close and reopen the app.")))
 				d.busy(false)
@@ -460,12 +472,15 @@ func (d *desktop) poll() {
 			}
 			d.bar.Configure(tk.Value(100))
 		}
-		color := green
+		color := "Accent.TLabel"
 		if result.err != nil {
-			color = "#9c3827"
+			color = "Error.TLabel"
 		}
-		d.status.Configure(tk.Foreground(color), tk.Txt(visibleText(result.message)))
+		d.status.Configure(tk.Style(color), tk.Txt(visibleText(result.message)))
 		d.busy(false)
+		if result.preview != nil {
+			d.showFiles(result.preview)
+		}
 		if result.issues != "" {
 			d.showIssues(result.issues)
 		}
@@ -474,18 +489,15 @@ func (d *desktop) poll() {
 		case p := <-d.updates:
 			if p.publishing {
 				d.stop.Configure(tk.State("disabled"))
-				d.status.Configure(tk.Txt(d.lang.text("Publicando catálogo…", "Publishing catalog…")))
-				return
 			}
-			text := fmt.Sprintf(d.lang.text("Archivos revisados %d · %s", "Files checked %d · %s"), p.current, p.label)
-			if p.total > 0 && p.current == 0 {
-				text = d.lang.text("Generando portadas y páginas…", "Building covers and pages…")
-			} else if p.total > 0 {
+			if p.total > 0 {
 				d.bar.Stop()
 				d.bar.Configure(tk.Mode("determinate"), tk.Value(100*p.current/p.total))
-				text = fmt.Sprintf(d.lang.text("Generando páginas %d/%d · %s", "Building pages %d/%d · %s"), p.current, p.total, p.label)
+			} else if d.bar.Mode() != "indeterminate" {
+				d.bar.Configure(tk.Mode("indeterminate"))
+				d.bar.Start()
 			}
-			d.status.Configure(tk.Txt(visibleText(text)))
+			d.status.Configure(tk.Txt(visibleText(p.text(d.lang))))
 		default:
 		}
 	}

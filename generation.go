@@ -37,7 +37,7 @@ func (c *catalog) republish(inbox *os.Root) error {
 	c.options.lang = next.Language
 	c.options.libraryName = next.LibraryName
 	if c.options.relocate {
-		count := 0
+		count, total := 0, next.originalCount()
 		for path, rec := range next.Files {
 			if err := c.options.canceled(); err != nil {
 				return err
@@ -61,7 +61,7 @@ func (c *catalog) republish(inbox *os.Root) error {
 			rec.File = stamp(after)
 			next.Files[path] = rec
 			count++
-			c.options.update(progress{current: count, label: path})
+			c.options.report("Verificando originales", "Checking originals", count, total, path)
 		}
 		if count == 0 {
 			return fmt.Errorf("%s", c.options.lang.text("No hay originales para verificar.", "No indexed originals to verify."))
@@ -99,6 +99,7 @@ func (c *catalog) republish(inbox *os.Root) error {
 }
 
 func (c *catalog) finish(next *catalogState, cached int) error {
+	next.PageSignature = pageSignature
 	c.pages = pageTemplates(c.options.lang, c.options.libraryName)
 	next.LinkBase = string(originalLink(c.options.output, next.Source))
 	next.Retired = maps.Clone(c.old.Retired)
@@ -161,6 +162,7 @@ func (c *catalog) finish(next *catalogState, cached int) error {
 	if err := c.renderSeries(next); err != nil {
 		return err
 	}
+	done := 0
 	for hash, item := range next.Books {
 		if err := c.options.canceled(); err != nil {
 			return err
@@ -170,7 +172,7 @@ func (c *catalog) finish(next *catalogState, cached int) error {
 		if old.Detail.Path == "" {
 			item.Detail.Digest = c.old.Retired[hash].Digest
 		}
-		if next.Language != c.old.Language || next.LinkBase != c.old.LinkBase || next.LibraryName != c.old.LibraryName ||
+		if next.PageSignature != c.old.PageSignature || next.Language != c.old.Language || next.LinkBase != c.old.LinkBase || next.LibraryName != c.old.LibraryName ||
 			!reflect.DeepEqual(old, item) || c.recheck[hash] || !regular(c.root, item.Detail.Path, -1) {
 			link := originalLink(filepath.Join(c.options.output, "pages"), filepath.Join(next.Source, item.Path))
 			detail, err := c.html(item.Detail.Path, "detail", detailPage{item, link}, item.Detail.Digest)
@@ -180,7 +182,10 @@ func (c *catalog) finish(next *catalogState, cached int) error {
 			item.Detail = detail
 		}
 		next.Books[hash] = item
+		done++
+		c.options.report("Páginas de libros", "Book pages", done, len(next.Books), item.Title)
 	}
+	c.options.report("Generando directorios", "Building directories", 0, 0, "")
 	if err := c.renderManagement(next, paths); err != nil {
 		return err
 	}
@@ -196,6 +201,7 @@ func (c *catalog) finish(next *catalogState, cached int) error {
 	if err = c.options.canceled(); err != nil {
 		return err
 	}
+	next.trackObsolete(c.old)
 	if len(c.pending) > 0 || !reflect.DeepEqual(c.old, *next) {
 		if err = c.commit(*next); err != nil {
 			return err

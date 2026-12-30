@@ -2,6 +2,15 @@
 <html lang="{{tr "es" "en"}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · {{libraryName}}</title>
 <link rel="stylesheet" href="{{.Prefix}}assets/catalog.css">
+<script>
+(() => {
+  const root=document.documentElement
+  const key='booksing-theme'
+  let choice=new URLSearchParams(location.search).get('theme')
+  try {choice ||= localStorage.getItem(key)} catch {}
+  if(['dark','light','system'].includes(choice))root.dataset.theme=choice
+})()
+</script>
 </head><body>{{end}}
 
 {{define "toolbar"}}
@@ -14,7 +23,12 @@
 <a href="{{$base}}folders.html"{{if eq . "folders"}} aria-current="page"{{end}}>{{tr "Carpetas" "Folders"}}</a>
 <a href="{{$base}}manage.html"{{if eq . "manage"}} aria-current="page"{{end}}>{{tr "Gestionar" "Manage"}}</a>
 <a href="{{$base}}report.html"{{if eq . "report"}} aria-current="page"{{end}}>{{tr "Informe de importación" "Import report"}}</a>
-</nav></header>{{end}}
+</nav>
+<select id="theme" aria-label="{{tr "Tema" "Theme"}}">
+<option value="system">{{tr "Tema del sistema" "System theme"}}</option>
+<option value="light">{{tr "Claro" "Light"}}</option>
+<option value="dark">{{tr "Oscuro" "Dark"}}</option>
+</select></header>{{end}}
 
 {{define "bookCount"}}{{.}} {{if eq . 1}}{{tr "libro" "book"}}{{else}}{{tr "libros" "books"}}{{end}}{{end}}
 
@@ -63,12 +77,12 @@
 </div>
 <div id="entries"></div>
 </section>
-<script src="../assets/booksing.js"></script>
 {{end}}
 
 {{if .Images}}<div id="read"><div class="tools sticky"><button id="prev">{{tr "Anterior" "Previous"}}</button><span id="number" aria-live="polite"></span><button id="next">{{tr "Siguiente" "Next"}}</button></div>
 {{range .Images}}<img loading="lazy" class="comic" src="../{{.Path}}" alt="{{tr "Página del cómic" "Comic page"}}">{{end}}</div>
-<script src="../assets/booksing.js"></script>{{end}}
+{{end}}
+<script src="../assets/booksing.js"></script>
 </main></body></html>{{end}}
 
 {{define "report"}}{{template "head" (header (tr "Informe de importación" "Import report") "")}}

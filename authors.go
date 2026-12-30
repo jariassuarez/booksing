@@ -195,7 +195,7 @@ func (c *catalog) renderAuthor(entry *authorEntry, order *collate.Collator) (aut
 	}
 	signature := fmt.Sprintf("%x", h.Sum(nil))
 	prior := c.old.AuthorPages[entry.Path]
-	if prior.Signature == signature && regular(c.root, entry.Path, -1) {
+	if c.old.PageSignature == pageSignature && prior.Signature == signature && regular(c.root, entry.Path, -1) {
 		return prior, nil
 	}
 	options := c.options.lang.filters("author", entry.Books, order)

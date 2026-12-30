@@ -113,7 +113,10 @@ byID('correction').onsubmit=async event=>{
     const changed=key==='SeriesIndex'?Number(value):value
     if(key==='Preferred'||changed!==b[key])patch[key]=changed
   }
-  if(!patch.Title)return
+  if(!byID('title').value.trim()){
+    byID('problem').textContent=tr('Escribe un título.','Enter a title.')
+    return
+  }
   const file=byID('image').files[0]
   patch.RemoveCover=byID('clear-cover').checked
   if(file){

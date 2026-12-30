@@ -18,7 +18,7 @@
 <section id="matches"></section>
 <button id="more" hidden>{{tr "Mostrar más resultados" "Show more results"}}</button>
 <div hidden id="sources">{{range .Documents}}
-<a href="{{if .Original}}{{.Original}}{{else}}{{.Detail.Path}}{{end}}" data-kind="{{.Format}}" data-index="{{.Index}}" data-author="{{authorName .Author}}" data-folders="{{folderJSON .Folders}}">{{.Title}}</a>{{end}}
+<a href="{{if .Original}}{{.Original}}{{else}}{{.Detail.Path}}{{end}}" data-kind="{{.Format}}" data-index="{{.Index}}" data-filter="{{.SearchFilter}}" data-author="{{authorName .Author}}" data-folders="{{folderJSON .Folders}}">{{.Title}}</a>{{end}}
 </div>
 <script src="assets/booksing.js"></script>
 <script>
@@ -28,7 +28,7 @@ const statusText = document.getElementById('status'), results = document.getElem
 const more = document.getElementById('more')
 const pageSize = 50
 let active = 0, hits = [], shown = 0
-let sources
+let sources, runner
 
 function updateScope() {
   clearSearch()
@@ -64,6 +64,7 @@ function showMore() {
 
 function clearSearch() {
   active++
+  runner?.stop()
   hits = []
   shown = 0
   results.replaceChildren()
@@ -81,34 +82,27 @@ async function search(event) {
   if (!phrase) return
   const requirePhrase = exact.checked || quoted
   const terms = requirePhrase ? [phrase] : phrase.split(' ')
-  const remaining = terms.slice(1)
+  const candidates = sources.filter(candidateTest(terms))
+  const options = {terms, matchCase:sensitive.checked, boundary:whole.checked, phrase:!!requirePhrase}
+  runner = searchRunner()
   let failed = 0, documents = 0
-  for (const [i, source] of sources.entries()) {
-    statusText.textContent = {{tr "Buscando en archivos " "Searching files "}} + (i+1) + ' / ' + sources.length
-    let lines
+  for (const [i, source] of candidates.entries()) {
+    statusText.textContent = {{tr "Buscando en archivos " "Searching files "}} + (i+1) + ' / ' + candidates.length
     try {
-      lines = await readTextIndex(source.dataset.index)
+      const data = await loadIndex(source.dataset.index)
+      if (id !== active) return
+      const matches = await runner.run({...options,data,kind:source.dataset.kind})
+      if (id !== active) return
+      if (matches.length) documents++
+      for (const hit of matches) hits.push({...hit,source})
     } catch {
       if (id !== active) return
       failed++
       continue
     }
-    if (id !== active) return
-    const start = hits.length
-    lines.forEach((line, index) => {
-      const {label, text} = textEntry(source.dataset.kind, line, index)
-      const key = searchKey(text)
-      const pos = position(key, terms[0], requirePhrase || whole.checked)
-      if (pos < 0 || !remaining.every(term => position(key,term) >= 0)) return
-      const end = pos + terms[0].length
-      hits.push({source, label, number: index+1,
-        before: (pos > 85 ? '…' : '') + text.slice(Math.max(0, pos-85), pos),
-        match: text.slice(pos, end),
-        after: text.slice(end, end+110) + (text.length > end+110 ? '…' : '')})
-    })
-    if (hits.length > start) documents++
     if (shown < pageSize && hits.length > shown) showMore()
   }
+  runner.stop()
   statusText.textContent = hits.length
     ? {{tr "Documentos " "Documents "}} + documents + ' · ' + {{tr "Resultados " "Results "}} + hits.length
     : {{tr "No se encontraron coincidencias." "No matches found."}}

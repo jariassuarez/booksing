@@ -6,11 +6,11 @@ Three single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 1
 
 | Scenario | Median | Observed range | Verified outcome |
 | --- | ---: | ---: | --- |
-| First generation | 1691.26 ms | 1670.22–1691.68 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
-| Rerun with one added PDF | 126.54 ms | 124.39–127.91 ms | 153 inputs reused, 146 distinct books |
-| Unchanged rerun | 25.58 ms | 21.82–30.25 ms | 153 inputs reused |
+| First generation | 1071.08 ms | 1042.77–1122.23 ms | 145 distinct book pages, 7 duplicates and 1 rejected EPUB |
+| Rerun with one added PDF | 102.92 ms | 101.18–107.21 ms | 153 inputs reused, 146 distinct books |
+| Unchanged rerun | 14.10 ms | 13.98–14.14 ms | 153 inputs reused |
 
-The timer includes folder checks, manifest loading, file discovery, hashing new books, generating thumbnails, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. The standalone sample also indexes one line of embedded PDF text and verifies it after timing. OCR is disabled. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 .` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 .` three times in separate processes. Enabling comic reader pages can require substantially more storage and processing time.
+These samples measure catalog generation. They exclude browser search time, interactive theme changes, trash recovery and cleanup. The timer includes folder checks, manifest loading, file discovery, hashing new books, generating thumbnails, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. The standalone sample also indexes one line of embedded PDF text and verifies it after timing. OCR is disabled. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 .` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 .` three times in separate processes. Enabling comic reader pages can require substantially more storage and processing time.
 
 ## Optional server measurements
 

@@ -15,6 +15,7 @@ interface Book {
 }
 
 useHead({ title: 'Booksing' })
+const colorMode = useColorMode()
 const route = useRoute()
 const router = useRouter()
 const pageSize = 9
@@ -113,6 +114,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     <header class="flex flex-wrap gap-4 justify-between items-center mb-6">
       <h1 class="text-3xl font-semibold tracking-tight">Booksing</h1>
       <div class="flex items-center gap-3">
+        <select v-model="colorMode.preference" aria-label="Theme" class="rounded-md border bg-white dark:bg-gray-900 dark:border-gray-700 px-2 py-1 text-sm">
+          <option value="system">System theme</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
         <UButton color="gray" :loading="loading" @click="refresh++; message = ''">Refresh</UButton>
         <label class="relative rounded-md bg-emerald-700 text-white text-sm font-medium px-4 py-2 focus-within:ring-2">
           {{ uploading ? 'Uploading…' : 'Add book' }}

@@ -73,6 +73,13 @@ func TestDesktop(t *testing.T) {
 	if d.ocr.Get() != "0" {
 		t.Fatal("OCR was not disabled")
 	}
+	for _, want := range []string{"dark", "light", ""} {
+		d.theme.Invoke()
+		tk.Update()
+		if d.recent.Theme != want || loadFolders().Theme != want {
+			t.Fatal("theme did not persist", want)
+		}
+	}
 	testDesktopUpdates(t, d)
 	if d.start.Txt() != "Generar HTML" || d.readers.Get() != "0" || d.libraryName.Textvariable() != "" || d.ocr.Get() != "0" {
 		t.Fatal(d.start.Txt(), d.readers.Get())
@@ -178,6 +185,13 @@ func TestDesktop(t *testing.T) {
 		t.Fatal(d.status.Txt())
 	}
 	assertPage("index.html", "edited")
+	info, err := os.Stat(filepath.Join(input, "dos.pdf"))
+	check(t, err)
+	for _, cleanup := range []bool{false, true} {
+		dialog := d.showFiles(&maintenancePlan{dir: input, cleanup: cleanup, files: []maintenanceFile{{path: "dos.pdf", original: "dos.pdf", info: info}}})
+		tk.Update()
+		tk.Destroy(dialog)
+	}
 }
 
 func testDesktopUpdates(t *testing.T, d *desktop) {

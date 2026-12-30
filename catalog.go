@@ -39,6 +39,7 @@ type catalogItem struct {
 	Images       []artifact   `json:",omitempty"`
 	Note         string       `json:",omitempty"`
 	PDFText      *artifact    `json:",omitempty"`
+	SearchFilter string       `json:",omitempty"`
 	IndexedPages int          `json:",omitempty"`
 	Office       *readerIndex `json:",omitempty"`
 }
@@ -53,6 +54,9 @@ type catalogJob struct {
 type catalogState struct {
 	Version                 int
 	Source, Policy          string
+	Settings                *scanSettings `json:",omitempty"`
+	PageSignature           string
+	Obsolete                map[string]string `json:",omitempty"`
 	LibraryName             string
 	PDFMode                 string
 	TextSearch              artifact `json:"PDFSearch"`
@@ -103,8 +107,8 @@ func (c *catalog) load(input string) error {
 	if err != nil {
 		return err
 	}
-	if !regular(c.root, catalogManifest, -1) || json.Unmarshal(data, &c.old) != nil || (c.old.Version != 1 && c.old.Version != catalogVersion) {
-		return errors.New(c.options.lang.text("No se reconoce el catálogo. Elige otra carpeta de salida.", "Unrecognized catalog. Choose another output folder."))
+	if err := c.decodeManifest(data); err != nil {
+		return err
 	}
 	if c.old.Source != input && !c.options.relocate {
 		return fmt.Errorf(c.options.lang.text("Esta biblioteca corresponde a %q. Elige otra carpeta de salida.", "This catalog belongs to %q. Choose another output folder."), c.old.Source)
@@ -113,6 +117,13 @@ func (c *catalog) load(input string) error {
 		if _, ok := c.old.Files[name]; !ok {
 			return fmt.Errorf("unknown source %q", name)
 		}
+	}
+	return nil
+}
+
+func (c *catalog) decodeManifest(data []byte) error {
+	if !regular(c.root, catalogManifest, -1) || json.Unmarshal(data, &c.old) != nil || (c.old.Version != 1 && c.old.Version != catalogVersion) {
+		return errors.New(c.options.lang.text("No se reconoce el catálogo. Elige otra carpeta de salida.", "Unrecognized catalog. Choose another output folder."))
 	}
 	return nil
 }
@@ -198,7 +209,7 @@ func (c *catalog) commit(next catalogState) error {
 	if err := c.options.canceled(); err != nil {
 		return err
 	}
-	c.options.update(progress{publishing: true})
+	c.publicationProgress(0)
 	if c.beforePublish != nil {
 		if err := c.beforePublish(); err != nil {
 			return err
@@ -215,8 +226,13 @@ func (c *catalog) commit(next catalogState) error {
 			}
 			c.pending[i].tmp = ""
 		}
+		c.publicationProgress(i + 1)
 	}
-	return c.save(next)
+	if err := c.save(next); err != nil {
+		return err
+	}
+	c.publicationProgress(len(c.pending) + 1)
+	return nil
 }
 
 func (c *catalog) build(im *importer) error {
@@ -224,9 +240,11 @@ func (c *catalog) build(im *importer) error {
 	next := catalogState{Version: catalogVersion, Source: im.cfg.ImportDir, Policy: policy, LibraryName: c.options.libraryName, PDFMode: c.pdfMode,
 		Edits: c.old.Edits, Aliases: c.old.Aliases, EPUBSearch: c.options.epubText, Language: c.options.lang,
 		Files: map[string]receipt{}, Books: map[string]catalogItem{}}
+	next.Settings = &scanSettings{MaxSize: im.cfg.MaxSize, Languages: im.cfg.AcceptedLanguages, Excluded: c.options.exclude, Comics: c.options.comicPages}
+	prior, settingsErr := c.old.settings()
 	// Version 1 receipts refer to managed copies. Rebuild links from the
 	// input tree and leave the old books and rejected files untouched.
-	if c.old.Version == catalogVersion && c.old.Policy == policy {
+	if c.old.Version == catalogVersion && settingsErr == nil && prior.MaxSize == im.cfg.MaxSize && slices.Equal(prior.Languages, im.cfg.AcceptedLanguages) {
 		im.state.Files = make(map[string]receipt, len(c.old.Files))
 		// Duplicates share all output artifacts, including the thumbnail.
 		present := make(map[string]bool, len(c.old.Books))
@@ -243,7 +261,7 @@ func (c *catalog) build(im *importer) error {
 					item, ok := c.old.Books[rec.Hash]
 					item.restoreSource()
 					index := item.textIndex()
-					valid = ok && regular(c.root, item.Detail.Path, -1) &&
+					valid = ok &&
 						(!officeFormat(item.Format) || item.Office != nil) &&
 						(index == nil || regular(c.root, index.Path, -1)) &&
 						(!item.HasCover || regular(c.root, item.CoverPath, -1))
@@ -281,7 +299,7 @@ func (c *catalog) build(im *importer) error {
 			job.folders = append(job.folders, filepath.ToSlash(filepath.Dir(res.path)))
 		}
 		if c.options.notify != nil {
-			c.options.update(progress{current: len(next.Files), label: filepath.Base(res.path)})
+			c.options.report("Archivos revisados", "Files checked", len(next.Files), 0, filepath.Base(res.path))
 		}
 		if res.cached {
 			cached++
@@ -310,7 +328,16 @@ func (c *catalog) build(im *importer) error {
 		old := c.old.Books[hash]
 		old.restoreSource()
 		if (old.Format != "epub" || (old.EPUB != nil) == c.options.epubText) &&
-			(old.Format != "pdf" || c.old.PDFMode == next.PDFMode) {
+			(old.Format != "pdf" || c.old.PDFMode == next.PDFMode) &&
+			(old.Format != "cbz" && old.Format != "cbr" || prior.Comics == c.options.comicPages) &&
+			(old.Note == "" || c.old.Language == next.Language) {
+			if index := old.textIndex(); index != nil && old.SearchFilter == "" {
+				if err := c.options.canceled(); err != nil {
+					return err
+				}
+				c.options.report("Actualizando búsqueda", "Updating search", 0, 0, old.Title)
+				old.SearchFilter = c.cachedFilter(*index)
+			}
 			old.Path, old.Folders = res.path, res.folders
 			next.Books[hash] = old
 			delete(jobs, hash)
@@ -361,6 +388,7 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 		problems++
 	}
 	verified := make(map[string]string)
+	total, done := c.old.originalCount(), 0
 	for name, rec := range c.old.Files {
 		if c.options.canceled() != nil {
 			return problems, first
@@ -369,6 +397,8 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 			continue
 		}
 		digest, err := digestContext(c.options.ctx, inbox, name)
+		done++
+		c.options.report("Verificando originales", "Checking originals", done, total, name)
 		if err != nil || digest != rec.Hash {
 			fmt.Fprintln(c.out, c.options.lang.text("Original ausente o modificado:", "Source missing or changed:"), name)
 			c.recheck[name] = true
@@ -381,7 +411,12 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 		if c.options.canceled() != nil {
 			return
 		}
-		digest, err := fileDigest(c.root, a.Path)
+		digest, err := digestContext(c.options.ctx, c.root, a.Path)
+		if c.options.canceled() != nil {
+			return
+		}
+		done++
+		c.options.report("Verificando catálogo", "Checking catalog", done, total, a.Path)
 		if err == nil {
 			if digest == a.Digest {
 				return
@@ -402,7 +437,7 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 		if hash != "" && verified[hash] == "" {
 			return
 		}
-		if hash != "" {
+		if hash != "" && a.Path != c.old.Books[hash].Detail.Path {
 			c.recheck[hash] = true
 		}
 		if err != nil {
@@ -420,31 +455,42 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 		}
 		fmt.Fprintln(c.out, "Preserved modified output at", dest)
 	}
-	check(c.old.Index, "")
-	check(c.old.Report, "")
-	for _, asset := range c.old.Assets {
+	done, total = 0, 0
+	if c.options.notify != nil {
+		c.old.artifacts(func(artifact, string) { total++ })
+	}
+	c.old.artifacts(check)
+	fmt.Fprintf(c.out, "Audit checked %d books, %d issue(s).\n", len(c.old.Books), problems)
+	return problems, first
+}
+
+// Enumerate all live outputs, including original covers hidden by corrections.
+func (s catalogState) artifacts(check func(artifact, string)) {
+	check(s.Index, "")
+	check(s.Report, "")
+	for _, asset := range s.Assets {
 		check(asset, "")
 	}
-	if c.old.TextSearch.Path != "" {
-		check(c.old.TextSearch, "")
+	if s.TextSearch.Path != "" {
+		check(s.TextSearch, "")
 	}
-	if c.old.Authors.Path != "" {
-		check(c.old.Authors, "")
+	if s.Authors.Path != "" {
+		check(s.Authors, "")
 	}
-	if c.old.FolderDirectory.Path != "" {
-		check(c.old.FolderDirectory, "")
+	if s.FolderDirectory.Path != "" {
+		check(s.FolderDirectory, "")
 	}
-	for _, a := range []artifact{c.old.SeriesDirectory, c.old.Manage} {
+	for _, a := range []artifact{s.SeriesDirectory, s.Manage} {
 		if a.Path != "" {
 			check(a, "")
 		}
 	}
-	for path, page := range c.old.AuthorPages {
+	for path, page := range s.AuthorPages {
 		if page.Signature != "" {
 			check(artifact{path, page.Digest}, "")
 		}
 	}
-	for hash, item := range c.old.Books {
+	for hash, item := range s.Books {
 		check(item.Detail, hash)
 		if item.Base != nil && item.Base.CoverPath != "" && item.Base.CoverPath != item.CoverPath {
 			check(artifact{item.Base.CoverPath, item.Base.CoverDigest}, hash)
@@ -459,6 +505,4 @@ func (c *catalog) audit(inbox *os.Root) (int, string) {
 			check(a, hash)
 		}
 	}
-	fmt.Fprintf(c.out, "Audit checked %d books, %d issue(s).\n", len(c.old.Books), problems)
-	return problems, first
 }

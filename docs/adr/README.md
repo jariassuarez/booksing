@@ -85,3 +85,11 @@ The EPUB reader and search consume the same compressed, paragraph-addressable te
 The standalone HTML remains usable without a service. Choosing Manage files launches a local tab with a random session token in its fragment through a temporary private HTML file. The desktop listens on an ephemeral IPv4 loopback port and accepts POST requests with the matching host, token and null origin. The selected desktop roots and catalog receipts determine eligible paths. Changing the folder selection, starting generation or closing Booksing ends the session.
 
 A native confirmation precedes each move. A dedicated subdirectory beside the source allows recovery on shared drives without a system trash provider. This consumes space until manual cleanup. The single-writer assumption still applies. Generated artifacts can survive removal of their source.
+
+## ADR 015 · Retain ownership records for optional cleanup
+
+Generation records paths and digests when artifacts leave the active catalog. An explicit desktop cleanup can remove these after preview and verification. This adds manifest entries while keeping modified or unrelated output out of the removal list. Older untracked files require manual review.
+
+## ADR 016 · Filter candidate documents before offline search
+
+The search directory includes a bounded bitmap per indexed document. This costs up to 2 KiB per document before base64 encoding and lets the browser skip files lacking a required trigram. Full matching still determines every result. A single worker handles decompression and matching when supported. Loading scripts in the page preserves local file access.
