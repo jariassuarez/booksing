@@ -1,5 +1,7 @@
 # Standalone generation and server API
 
+Build the single executable with `go build -o booksing ./cmd/booksing`. The command selects desktop, catalog automation or server mode. Both version flags print the value embedded from `internal/version/VERSION`.
+
 ## Standalone generation
 
 With no arguments, Booksing opens the desktop window (initially Spanish). The main view contains the input and output folders and generation, library and report buttons. The collapsed Options menu holds the language switch, library name, reader previews, local OCR, update checks, integrity check and repair. Generate, check and repair run one at a time. Repair requires confirmation in the window. An output selection enables links to the existing library and report without a scan. Selecting a known output restores the input, display language, name, reader choices and exclusions from its most recent successful profile. OCR starts disabled. A failed integrity check opens the full issue list.

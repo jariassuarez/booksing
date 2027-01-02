@@ -93,3 +93,9 @@ Generation records paths and digests when artifacts leave the active catalog. An
 ## ADR 016 · Filter candidate documents before offline search
 
 The search directory includes a bounded bitmap per indexed document. This costs up to 2 KiB per document before base64 encoding and lets the browser skip files lacking a required trigram. Full matching still determines every result. A single worker handles decompression and matching when supported. Loading scripts in the page preserves local file access.
+
+## ADR 017 · Separate the command from the application packages
+
+The desktop, automation and server entry points share one executable in `cmd/booksing`. The catalog and server packages share the importer and storage packages. The catalog can run its tests without loading Tk or the Meilisearch client.
+
+Build tools must target `./cmd/booksing`. Go embeds files relative to their package, so the template and web directories own their asset declarations and `internal/version` owns the version file. The Windows updater recognizes executables built at both the original module root and the new command path.

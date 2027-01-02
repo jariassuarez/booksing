@@ -9,9 +9,12 @@ build:
         - linux/amd64
       context: .
       ko:
+        main: ./cmd/booksing
         dependencies:
           paths:
             - '**/*.go'
             - go.*
             - 'web/embedded/**'
-            - 'epub/*.go'
+            - 'web/public/book.png'
+            - 'templates/**'
+            - 'internal/version/VERSION'

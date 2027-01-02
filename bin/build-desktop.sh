@@ -24,9 +24,9 @@ wasm=$pdfium/pdfium.wasm
 gzip -9 -n -c "$wasm" > "$work/pdfium.wasm.gz"
 gzip -dc "$work/pdfium.wasm.gz" | cmp - "$wasm"
 printf '{"Replace":{"internal/pdfcover/pdfium.wasm.gz":"%s/pdfium.wasm.gz"}}\n' "$work" > "$work/overlay.json"
-GOOS=windows go build -overlay "$work/overlay.json" -tags packedpdf -trimpath -ldflags="-s -w -H=windowsgui" -o "$work/Booksing.exe" .
+GOOS=windows go build -overlay "$work/overlay.json" -tags packedpdf -trimpath -ldflags="-s -w -H=windowsgui" -o "$work/Booksing.exe" ./cmd/booksing
 zip -q -9 -X -j "$work/Booksing-windows-amd64.zip" "$work/Booksing.exe"
-GOOS=linux go build -trimpath -ldflags="-s -w" -o "$app/usr/bin/booksing" .
+GOOS=linux go build -trimpath -ldflags="-s -w" -o "$app/usr/bin/booksing" ./cmd/booksing
 cp includes/booksing.desktop "$app/"
 cp web/public/book.png "$app/booksing.png"
 cp LICENSE "$app/usr/share/doc/booksing/"
@@ -37,7 +37,7 @@ ln -s usr/bin/booksing "$app/AppRun"
 mksquashfs "$app" "$work/root.squashfs" -noappend -all-root -no-xattrs -comp zstd -Xcompression-level 19 -b 1M -no-progress -quiet
 cat "$runtime" "$work/root.squashfs" > "$work/Booksing-x86_64.AppImage"
 chmod +x "$work/Booksing-x86_64.AppImage"
-test "$("$work/Booksing-x86_64.AppImage" --appimage-extract-and-run --version)" = "Booksing $(cat VERSION)"
+test "$("$work/Booksing-x86_64.AppImage" --appimage-extract-and-run --version)" = "Booksing $(cat internal/version/VERSION)"
 cp "$app/usr/bin/booksing" dist/Booksing-linux-amd64
 mv "$work/Booksing.exe" "$work/Booksing-windows-amd64.zip" "$work/Booksing-x86_64.AppImage" dist/
 (cd dist && sha256sum Booksing.exe Booksing-windows-amd64.zip Booksing-x86_64.AppImage > SHA256SUMS)

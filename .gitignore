@@ -2,7 +2,7 @@ build
 .vscode
 bindata_assetfs
 bindata.go
-booksing
+/booksing
 bookdump/*
 dist/*
 web/node_modules/*

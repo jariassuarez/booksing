@@ -2,6 +2,8 @@
 
 The default program opens a desktop window and generates an offline catalog linked to original books. Server mode is a separate, optional deployment with managed copies. Both modes share format readers, source checks and bounded discovery.
 
+Build all three entry points into one executable from `./cmd/booksing`. Verify version reporting and command dispatch with `TestCommand`. Windows updates must recognize rollback copies built from either command path. Verify with `TestBooksingCommand`.
+
 ## Standalone acceptance
 
 - Expose per-stage progress with remaining counts when known, including PDF and OCR work. Offer system, light and dark themes. Verify with `TestStageProgress`, `TestDesktop` and `TestCatalogBrowser`.

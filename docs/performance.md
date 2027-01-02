@@ -10,7 +10,7 @@ Three single-iteration samples per scenario on Linux amd64, Intel Core Ultra 7 1
 | Rerun with one added PDF | 102.92 ms | 101.18–107.21 ms | 153 inputs reused, 146 distinct books |
 | Unchanged rerun | 14.10 ms | 13.98–14.14 ms | 153 inputs reused |
 
-These samples measure catalog generation. They exclude browser search time, interactive theme changes, trash recovery and cleanup. The timer includes folder checks, manifest loading, file discovery, hashing new books, generating thumbnails, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. The standalone sample also indexes one line of embedded PDF text and verifies it after timing. OCR is disabled. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 .` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 .` three times in separate processes. Enabling comic reader pages can require substantially more storage and processing time.
+These samples measure catalog generation. They exclude browser search time, interactive theme changes, trash recovery and cleanup. The timer includes folder checks, manifest loading, file discovery, hashing new books, generating thumbnails, rendering and publication. It excludes preparing input files, process launch, desktop UI and the follow-up audit. Each PDF sample includes loading the cached PDFium renderer and generating a cover for a one-page colored vector PDF. The standalone sample also indexes one line of embedded PDF text and verifies it after timing. OCR is disabled. Both harnesses decode the JPEG and verify its dimensions and color after timing. The initial compilation on first use is excluded and can add several seconds. Run `go test -run '^TestOfflineCatalog$' -count=1 ./internal/catalog` to populate the renderer cache, then run `go test -run '^$' -bench '^BenchmarkCatalog$' -benchtime=1x -count=1 ./internal/catalog` three times in separate processes. Enabling comic reader pages can require substantially more storage and processing time.
 
 ## Optional server measurements
 
@@ -38,9 +38,9 @@ docker run --detach --rm --name booksing-bench \
 export BOOKSING_TEST_MEILI=http://127.0.0.1:17700
 unset BOOKSING_TEST_KEY
 curl --fail --retry-connrefused --retry 8 "$BOOKSING_TEST_MEILI/health"
-go test -count=1 -run '^TestMeiliImport$' .
+go test -count=1 -run '^TestMeiliImport$' ./internal/server
 for sample in 1 2 3 4 5; do
-  go test -run '^$' -bench '^BenchmarkMeiliImport$' -benchtime=1x -count=1 .
+  go test -run '^$' -bench '^BenchmarkMeiliImport$' -benchtime=1x -count=1 ./internal/server
 done
 docker stop booksing-bench
 unset BOOKSING_TEST_MEILI
@@ -49,7 +49,7 @@ unset BOOKSING_TEST_MEILI
 For isolated CPU and filesystem checks, run the following separately. `BenchmarkImport` uses an in-memory writer. `BenchmarkParseFile` reads one covered EPUB. Neither measures Meilisearch.
 
 ```sh
-go test -run '^$' -bench '^BenchmarkImport$' -benchtime=1x -benchmem .
+go test -run '^$' -bench '^BenchmarkImport$' -benchtime=1x -benchmem ./internal/importer
 go test -run '^$' -bench '^BenchmarkParseFile$' -benchmem ./epub
 ```
 

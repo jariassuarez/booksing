@@ -30,7 +30,7 @@ docker run --detach --name booksing-search \
   --env MEILI_NO_ANALYTICS=true getmeili/meilisearch:v1.6
 
 (cd web && bun install --frozen-lockfile && bun run generate)
-go build -o booksing .
+go build -o booksing ./cmd/booksing
 ./booksing serve
 ```
 

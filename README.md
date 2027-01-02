@@ -153,7 +153,7 @@ Under **Options**, use **Comprobar integridad** (Check integrity) to verify file
 
 ## Optional automation
 
-For scripts, supply both folder paths. Remove the former `-pdf-text` flag from scripts. PDF, Word and Excel text indexing runs automatically. Running without arguments opens the desktop window. The following examples use a Go build named `booksing`.
+For scripts, supply both folder paths. Remove the former `-pdf-text` flag from scripts. PDF, Word and Excel text indexing runs automatically. Running without arguments opens the desktop window. To build the executable used below, run `go build -o booksing ./cmd/booksing` from the repository root with Go 1.25 or newer.
 
 ```sh
 ./booksing -input ./my-books -output ./library -name "Family library"

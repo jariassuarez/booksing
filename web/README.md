@@ -13,7 +13,7 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Start the Go API from the repository root with `BOOKSING_BINDADDRESS=127.0.0.1:7133 go run . serve` and a configured Meilisearch service. The Nuxt dev server proxies `/api` to that address. Open [the development UI](http://127.0.0.1:3000).
+Start the Go API from the repository root with `BOOKSING_BINDADDRESS=127.0.0.1:7133 go run ./cmd/booksing serve` and a configured Meilisearch service. The Nuxt dev server proxies `/api` to that address. Open [the development UI](http://127.0.0.1:3000).
 
 For an isolated development session with Docker, curl, Bun and Air installed, run `bin/runLive.sh` from the repository root. It copies the fixtures, starts a local search container and runs both development servers. Its temporary data directory remains available after exit.
 
@@ -23,7 +23,7 @@ For an isolated development session with Docker, curl, Bun and Air installed, ru
 bun run typecheck
 bun run generate
 cd ..
-go build -o booksing .
+go build -o booksing ./cmd/booksing
 ```
 
 Nuxt writes the static site to `web/embedded/public`. The Go build embeds that directory. Regenerate the site after client changes. A Go build without the generated site exposes the API and returns HTTP 503 for the UI.
